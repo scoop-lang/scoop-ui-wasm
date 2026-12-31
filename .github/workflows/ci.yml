@@ -38,26 +38,6 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      # Bootstrap the integration while the upstream Cones are being released.
-      - if: github.workflow == 'CI'
-        uses: actions/checkout@v7
-        with:
-          repository: scoop-lang/scoop-ui
-          ref: 7c3f444ed764ef0276f69720bbb8fb3a6a3f822feda5acda2c1b0750cb87f74a
-          path: target/scoop-ui
-          persist-credentials: false
-      - if: github.workflow == 'CI'
-        name: Test against the pending upstream revision
-        run: |
-          sdk="$RUNNER_TEMP/wasm-sdk"
-          cp -R "$(scoopup show | sed -n 's/^Root: //p')" "$sdk"
-          python3 target/scoop-ui/scripts/build_skia.py --webgpu --target "$TARGET" \
-            --build-dir "$RUNNER_TEMP/skia" --prefix "$sdk/lib/$TARGET"
-          echo "SCOOP_SYSROOT=$sdk" >> "$GITHUB_ENV"
-          echo '[overrides]' >> Cone.toml
-          for item in graphics window surface; do
-            echo "\"scoop:scoop.$item\" = { path = \"$PWD/target/scoop-ui/src/scoop.$item\" }" >> Cone.toml
-          done
       - name: Check source and test layout on Wasm GC
         run: |
           scoop fmt --check src/scoop.ui.wasm/src/*.scoop src/scoop.ui.wasm/tests/*.scoop examples/html-view/src/*.scoop
