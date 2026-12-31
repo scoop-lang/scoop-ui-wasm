@@ -9,4 +9,4 @@ if [[ ${WEBGPU:-0} == 1 ]]; then
 fi
 scoop build examples/html-view --target wasm32-unknown-wasmgc --release \
   --cache-dir "target/cache-${WEBGPU:-0}" \
-  --web-resource examples/html-view/Roboto-Regular.ttf -o target/site/demo.web
+  --web-resource examples/html-view/Roboto-Regular.ttf "$@" -o target/site/demo.web

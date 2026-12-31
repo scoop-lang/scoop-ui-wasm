@@ -28,7 +28,7 @@ await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const url = "http://127.0.0.1:" + server.address().port;
 
 async function run(renderer, ratio, test, unsupported = false) {
-  const name = renderer + "-" + ratio + "-" + test.name + (unsupported ? "-fallback" : "");
+  const name = [renderer,ratio,test.name,unsupported && "fallback"].filter(Boolean).join("-");
   const page = await browser.newPage({ viewport: {width: 900, height: 640},
     deviceScaleFactor: ratio, hasTouch: true });
   const errors = [];
@@ -40,6 +40,16 @@ async function run(renderer, ratio, test, unsupported = false) {
   await page.addInitScript(disable => {
     const proto = HTMLCanvasElement.prototype;
     if (disable) proto.captureElementImage = undefined;
+    const live = new Set();
+    window.liveImages = () => live.size;
+    const capture = proto.captureElementImage;
+    if (capture) proto.captureElementImage = function(...args) {
+      const image = capture.apply(this,args);
+      live.add(image);
+      const close = image.close.bind(image);
+      image.close = () => { live.delete(image); close(); };
+      return image;
+    };
     const clear = proto.clearElementGeometry;
     if (clear) proto.clearElementGeometry = function(element) {
       delete element.projection;
@@ -77,6 +87,7 @@ async function run(renderer, ratio, test, unsupported = false) {
     assert.equal(exit, 0);
     assert.equal(await page.locator("[drawable]").count(), 0);
     assert.equal(await page.locator("canvas").getAttribute("content"), null);
+    assert.equal(await page.evaluate(() => liveImages()), 0, "each ElementImage must be closed");
     assert.deepEqual(errors, []);
     console.log("PASS", name);
   } catch (error) {
@@ -93,7 +104,67 @@ async function sample(page, x, y) {
   const start = (image.width*y+x)*4;
   return Array.from(image.data.subarray(start,start+3));
 }
+// Start another complete instance in this document. A failed factory, shutdown
+// or reused numeric handle on that canvas must not affect the first instance.
+async function isolationTest(page) {
+  const rounds = process.env.STRESS ? 50 : 2;
+  const baseline = await page.evaluate(() => {
+    const first = document.querySelector("canvas");
+    window.second = document.createElement("canvas");
+    second.style.width = "780px";
+    document.body.append(second);
+    second.scoopHtmlViews = {...first.scoopHtmlViews};
+    window.savedFactory = first.scoopHtmlViews.editor;
+    window.savedEditor = editor();
+    return liveImages();
+  });
+  for (let i=0;i<rounds;i++) {
+    const broken = i === 0;
+    await page.evaluate(async broken => {
+      const {default:start} = await import("./demo.web/app.mjs");
+      second.scoopHtmlViews.editor = broken ? () => { throw Error("test factory failure"); } : savedFactory;
+      window.messages = "";
+      window.secondary = await start({canvas:second,renderer:"webgl2",
+        write(fd,bytes) { window.messages += new TextDecoder().decode(bytes); }});
+    }, broken);
+    await page.waitForFunction(() => second.querySelector("[data-scoop-html=notes]")?.projection);
+    if (broken) {
+      assert.equal(await page.evaluate(() => second.querySelector("[data-scoop-html=editor]")), null);
+      assert.ok(await page.evaluate(() => messages.includes("test factory failure")));
+    } else {
+      await page.waitForFunction(() => second.querySelector("[data-scoop-html=editor]")?.projection);
+    }
+    const state = await page.evaluate(async () => {
+      secondary.close();
+      return [await secondary.done,second.childElementCount,liveImages(),editor() === savedEditor];
+    });
+    assert.deepEqual(state,[0,0,baseline,true]);
+  }
+  await page.evaluate(() => second.remove());
+  console.log("Independent canvas lifetimes:", rounds);
+}
+
+async function soakTest(page) {
+  await page.mouse.move(150,140);
+  await page.waitForTimeout(400);
+  const baseline = await page.evaluate(() => [uploads,liveImages()]);
+  await page.waitForTimeout(10000);
+  assert.deepEqual(await page.evaluate(() => [uploads,liveImages()]), baseline);
+  for (let i=0;i<300;i++) {
+    const before = await page.evaluate(() => editor().projection.y);
+    await page.mouse.wheel(0, i%2 ? -4 : 4);
+    await page.waitForFunction(y => editor().projection.y !== y,before);
+  }
+  assert.deepEqual(await page.evaluate(() => [uploads,liveImages()]), baseline);
+  console.log("Idle 10 s, 300 scroll frames, extra uploads: 0");
+}
+
 async function editorTest(page) {
+  const session = await page.context().newCDPSession(page);
+  const exposed = async () => (await session.send("Accessibility.getFullAXTree")).nodes
+    .filter(node => !node.ignored && node.name?.value === "Native name" &&
+      node.role?.value === "textbox").length;
+  assert.equal(await exposed(),1);
   const {mouse,keyboard} = page;
   assert.deepEqual(await sample(page,86,130), [22,112,118]);
   const [r,g,b] = await sample(page,340,184);
@@ -131,8 +202,10 @@ async function editorTest(page) {
   await page.waitForFunction(() => document.activeElement === editor().querySelector("input"));
   await mouse.click(631,341);
   await page.waitForFunction(() => editor().inert && notes().inert);
+  assert.equal(await exposed(),0,"modal must remove background HTML from the accessibility tree");
   await keyboard.press("Escape");
   await page.waitForFunction(() => !editor().inert && !notes().inert);
+  assert.equal(await exposed(),1);
   await mouse.click(630,287);
   await page.waitForFunction(() => !editor());
   await mouse.click(630,287);
@@ -152,7 +225,10 @@ async function layerTest(page) {
   // Inside the upper bounding box, outside its rounded clip.
   await mouse.click(114,156);
   await page.waitForFunction(() => document.activeElement === editor().querySelector("input"));
-  await page.keyboard.insertText("输入");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.imeSetComposition",{text:"shuru",selectionStart:5,selectionEnd:5});
+  assert.equal(await page.evaluate(() => document.activeElement.value),"shuru");
+  await session.send("Input.insertText",{text:"输入"});
   assert.equal(await page.evaluate(() => editor().querySelector("input").value),"输入");
   // Exercise shutdown while native focus is still inside the drawable.
 }
@@ -213,8 +289,10 @@ try {
   await run("webgl2", 1, editorTest);
   await run("webgl2", 1, layerTest);
   await run("webgl2", 1, virtualTest);
+  await run("webgl2", 1, isolationTest);
+  if (process.env.STRESS) await run("webgl2", 1, soakTest);
   await run("webgl2", 1.25, scrollTest);
-  await run("webgl2", 2, async page => {
+  await run("webgl2", 2, async function touch(page) {
     await page.touchscreen.tap(288,172);
     await page.waitForFunction(() => editor().offsetHeight > 96);
   });

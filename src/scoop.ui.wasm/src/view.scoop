@@ -241,7 +241,7 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
                 failed = true
                 area.ignoreSelf = true
                 area.focusable = false
-                dropImage()
+                stop()
                 scope.requestLayout()
                 config.onStatus(HtmlStatus.Failed(event.data))
             }
@@ -383,7 +383,7 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
         projected = if (interactive) Some(hit) else None
         projectedScale = scale
         projectHost(id, size, selected.maximumWidth, if (placed) drawn else 0, flags, regions)
-        if (!placed) {
+        if (!visible) {
             revision = 0
             dropImage()
         }

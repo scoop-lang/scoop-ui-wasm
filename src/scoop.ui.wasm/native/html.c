@@ -44,7 +44,12 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     const clear = (n,retain = false) => {
       if (n.active) canvas.clearElementGeometry(n.el);
       n.active = false;
-      if (!retain && !n.el.inert) n.el.inert = true;
+      if (!retain && !n.el.inert) {
+        n.el.inert = true;
+        // Canvas fallback descendants may remain in Chrome's accessibility
+        // tree even when inert. Withdraw them for the same input domain.
+        n.el.setAttribute("aria-hidden","true");
+      }
     };
     const fail = (n,error) => {
       if (!n || n.failed) return;
@@ -82,24 +87,43 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       n.stale = true;
       canvas.requestPaint();
     };
-    const observe = n => {
-      if (!n.placed || n.failed || !nodes.has(n.id)) return;
-      const cw = n.body.offsetWidth, ch = n.body.offsetHeight;
+    // Re-observe when a new width or data revision selects the same border box.
+    // This keeps trial measurements and commit free of forced layout reads.
+    const measure = n => {
+      n.observer.disconnect();
+      if (n.placed && (n.flags & 48)) n.observer.observe(n.body,{box:"border-box"});
+    };
+    const observe = (n,entry) => {
+      if (!n.placed || n.failed || !nodes.has(n.id) || !(n.flags & 48)) return;
+      const {inlineSize:cw,blockSize:ch} = entry.borderBoxSize[0];
       const signature = [n.width,cw,ch,n.generation].join("/");
       if (signature === n.measured) return;
+      // Bound two-size feedback from percentage heights and scrollbar gutters.
+      // A later user edit, data change or external resize starts a new series.
+      const now = performance.now();
+      if (now - n.lastMeasure > 250) n.history.length = 0;
+      n.lastMeasure = now;
+      const h = n.history;
+      if (h.length === 4 && h[0] === h[2] && h[1] === h[3] && signature === h[0]) {
+        console.warn("HtmlView: unstable intrinsic size",n.el.dataset.scoopHtml);
+        return;
+      }
+      h.push(signature);
+      if (h.length > 4) h.shift();
       n.measured = signature;
-      if (n.flags & 48) send(n,"measure","",[n.width,n.height,cw,ch]);
+      send(n,"measure","",[n.width,n.height,cw,ch]);
     };
     const add = (name,data) => {
       const id = w.elementSequence = (w.elementSequence || 0) + 1;
       const el = layer(), body = document.createElement("div");
       el.inert = true;
+      el.setAttribute("aria-hidden","true");
       el.tabIndex = -1;
       el.dataset.scoopHtml = name;
       el.style.width = el.style.height = "0px";
       body.style.cssText = "display:flow-root;box-sizing:border-box";
       el.append(body);
-      const n = {id,el,body,revision:0,generation:0,dirty:true,cancel:new AbortController()};
+      const n = {id,el,body,revision:0,generation:0,dirty:true,history:[],cancel:new AbortController()};
       nodes.set(id,n);
       roots.set(el,n);
       canvas.append(el);
@@ -109,8 +133,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
           throw Error("Unknown HtmlView factory: " + name);
         n.controller = factories[name](body,data,value => send(n,"event",String(value)),
           n.cancel.signal) || {};
-        n.observer = new ResizeObserver(() => observe(n));
-        n.observer.observe(body);
+        n.observer = new ResizeObserver(entries => observe(n,entries[0]));
       } catch (error) {
         queueMicrotask(() => fail(n,error));
       }
@@ -123,7 +146,8 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
         if (!n.controller.update) throw Error("HtmlView factory needs update(data)");
         n.controller.update(value);
         n.generation++;
-        n.measured = undefined;
+        n.history.length = 0;
+        measure(n);
         invalidate(n);
       } catch (error) { fail(n,error); }
     };
@@ -171,6 +195,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       denied.delete(e.pointerId);
       if (!n) return;
       const flags = +e.shiftKey | +e.ctrlKey<<1 | +e.altKey<<2 | +e.metaKey<<3;
+      n.history.length = 0;
       if (!n.active || !ask(n,"press",[...point(e),0,0,flags,e.button])) {
         denied.add(e.pointerId);
         stop(e);
@@ -217,6 +242,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     const route = (kind,e) => {
       const n = owns(e.target);
       if (!n) return false;
+      if (kind === 12 && e.pointerType === "mouse" && !e.buttons) return false;
       if (kind !== 16 || e.defaultPrevented) return true;
       if (!innerScroll(n,e.deltaX,e.deltaY,false)) return false;
       if ((n.flags & 3) === 2) {
@@ -323,15 +349,20 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
         n.placed = width > 0 || height > 0;
         const wasVisible = n.visible;
         n.visible = !!(flags & 128);
-        if (!n.placed) {
-          clear(n);
+        if (!n.visible) {
           n.snapshot?.close();
           n.snapshot = null;
+        }
+        if (!n.placed) {
+          clear(n);
+          n.observer.disconnect();
           n.width = n.height = 0;
           continue;
         }
-        if (width !== n.width || height !== n.height || maximumWidth !== n.maximumWidth ||
-            ((n.flags ^ flags) & 56)) {
+        const resized = width !== n.width || height !== n.height ||
+          maximumWidth !== n.maximumWidth || ((n.flags ^ flags) & 56);
+        n.flags = flags;
+        if (resized) {
           n.maximumWidth = maximumWidth;
           n.width = width;
           n.height = height;
@@ -341,17 +372,15 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
           n.body.style.maxWidth = maximumWidth < 0 ? "none" : maximumWidth+"px";
           n.body.style.width = flags & 16 ? "max-content" : "100%";
           n.body.style.height = flags & 32 ? "auto" : "100%";
-          n.measured = undefined;
-          invalidate(n);
+          measure(n);
         }
-        if (n.visible && !wasVisible && !n.dirty) invalidate(n);
-        n.flags = flags;
+        if (n.visible && (resized || !wasVisible || n.scale !== w.scale)) invalidate(n);
+        n.scale = w.scale;
         const scroller = n.controller.scrollElement || n.body;
         if ((flags & 3) === 2) scroller.style.overscrollBehavior = "contain";
         else if (scroller.style.overscrollBehavior === "contain") scroller.style.overscrollBehavior = "";
-        if (n.measured === undefined) observe(n);
         const ready = revision > 0 && revision === n.revision && !n.stale;
-        if (ready && !n.ready) {
+        if (ready && n.visible && !n.ready) {
           n.ready = true;
           send(n,"ready");
         }
@@ -385,7 +414,10 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
           canvas.updateElementGeometry(n.el,{
             canvasTransform:r.matrix,canvasClip:clip(inverse,r.bounds)
           });
-          n.el.inert = false;
+          if (n.el.inert) {
+            n.el.removeAttribute("aria-hidden");
+            n.el.inert = false;
+          }
           n.active = true;
           if (complex && !through) guard("clip"+order,r,true,used);
           below.push(r.bounds);
