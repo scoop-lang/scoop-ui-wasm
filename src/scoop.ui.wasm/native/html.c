@@ -61,6 +61,8 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     };
     const dispose = n => {
       if (!n || !nodes.delete(n.id)) return;
+      for (const [id,t] of touches) if (t.n === n) endTouch(id);
+      n.restoreScroll?.();
       n.observer?.disconnect();
       n.cancel.abort();
       clear(n);
@@ -184,42 +186,134 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     },{signal});
 
     // Capture before page listeners. Never synthesize a replacement click.
-    const denied = new Set(), touches = new Map();
+    const denied = new Set(), touches = new Map(), mouseDrags = new Set();
+    // A cancelled swipe need not generate a click. Bound the history of IDs
+    // waiting for compatibility clicks even on devices that never reuse them.
+    const deny = id => {
+      denied.add(id);
+      if (denied.size > 64) denied.delete(denied.values().next().value);
+    };
     const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
     const point = e => {
       const r = w.rect();
       return [e.clientX-r.left,e.clientY-r.top];
     };
+    // A parent scroll starts as an ordinary Window contact. Surface runs
+    // beforePress once. A tap cancels this candidate and keeps the trusted
+    // browser click. Only a real claim by an ancestor takes the drag over.
+    const modifiers = e => +e.shiftKey | +e.ctrlKey<<1 | +e.altKey<<2 | +e.metaKey<<3;
+    const contact = (t,kind,e) => w.send(kind,[...point(e),modifiers(e),e.button,1,0,0,0,
+      e.pointerId,t.source,e.pressure,0,e.tiltX,e.tiltY,0,1]);
+    const endTouch = (id,e) => {
+      const t = touches.get(id);
+      if (!t || !touches.delete(id) || !t.source) return;
+      if (t.panning && e?.type === "pointerup") contact(t,11,e);
+      else w.send(15,[0,0,0,0,0,0,0,0,id,t.source,0,0]);
+    };
+    const contactReply = (id,pointer,result) => {
+      const t = touches.get(pointer);
+      if (!t?.source || t.n.id !== id) return;
+      if (result === 1) { t.accepted = true; return; }
+      deny(pointer);
+      if (!result) { touches.delete(pointer); return; }
+      t.panning = true;
+      try { canvas.setPointerCapture(pointer); } catch (_) { /* Pointer already retired. */ }
+    };
     canvas.addEventListener("pointerdown", e => {
       const n = owns(e.target);
       denied.delete(e.pointerId);
+      mouseDrags.delete(e.pointerId);
+      endTouch(e.pointerId);
       if (!n) return;
-      const flags = +e.shiftKey | +e.ctrlKey<<1 | +e.altKey<<2 | +e.metaKey<<3;
       n.history.length = 0;
-      if (!n.active || !ask(n,"press",[...point(e),0,0,flags,e.button])) {
-        denied.add(e.pointerId);
-        stop(e);
-        return;
+      const source = e.pointerType === "touch" ? 1 :
+        e.pointerType === "pen" && e.button === 0 ? 2 : 0;
+      const track = source && !e.target.closest?.("input,textarea,[contenteditable]");
+      let accepted = false;
+      if (n.active && track && !(n.flags & 3)) {
+        if (ask(n,"hit",point(e))) {
+          const t = {n,source};
+          touches.set(e.pointerId,t);
+          contact(t,10,e);
+          accepted = t.accepted && touches.has(e.pointerId);
+          if (!accepted) endTouch(e.pointerId);
+        }
+      } else if (n.active) {
+        accepted = ask(n,"press",[...point(e),0,0,modifiers(e),e.button]);
+        if (accepted && track) touches.set(e.pointerId,{n,x:e.clientX,y:e.clientY});
+        if (accepted && e.pointerType === "mouse") mouseDrags.add(e.pointerId);
       }
-      if (e.pointerType === "touch")
-        touches.set(e.pointerId,{n,x:e.clientX,y:e.clientY});
+      if (!accepted) {
+        deny(e.pointerId);
+        stop(e);
+      }
     },{capture:true,signal});
+    for (const name of ["pointerup","pointercancel"])
+      window.addEventListener(name,e => mouseDrags.delete(e.pointerId),{capture:true,signal});
+    window.addEventListener("blur",() => {
+      for (const id of touches.keys()) endTouch(id);
+      denied.clear();
+      mouseDrags.clear();
+    },{signal});
+    canvas.addEventListener("lostpointercapture",e => {
+      if (!canvas.hasPointerCapture(e.pointerId)) endTouch(e.pointerId);
+    },{signal});
     for (const type of ["click","auxclick","contextmenu","pointerup","pointercancel"])
       canvas.addEventListener(type,e => {
-        if (type === "pointerup" || type === "pointercancel") touches.delete(e.pointerId);
+        if (type === "pointerup" || type === "pointercancel") endTouch(e.pointerId,e);
         if (denied.has(e.pointerId)) {
           stop(e);
           if (type !== "pointerup") denied.delete(e.pointerId);
         }
       },{capture:true,signal});
-    const innerScroll = (n,dx,dy,touch) => {
+    // Keep native chaining distinct from exact per-axis consumption. In managed
+    // mode there must be no later animation or snapping that changes the amount
+    // read back here. Restore factory styles if the mode or scroller changes.
+    const configureScroll = (n,mode) => {
+      const el = n.controller.scrollElement || n.body;
+      if (n.scroller === el && n.scrollMode === mode) return;
+      n.restoreScroll?.();
+      n.scroller = el;
+      n.scrollMode = mode;
+      const prior = mode === 3 ? {scrollSnapType:el.style.scrollSnapType} :
+        mode === 2 ? {overscrollBehavior:el.style.overscrollBehavior} : {};
+      if (mode === 3) el.style.scrollSnapType = "none";
+      if (mode === 2) el.style.overscrollBehavior = "contain";
+      n.restoreScroll = () => Object.assign(el.style,prior);
+    };
+    const outerScroll = (e,dx,dy) => {
+      if ((!dx && !dy) || w.busy || !w.deliver) return;
+      w.routePointer(16,{type:"wheel",clientX:e.clientX,clientY:e.clientY,
+        shiftKey:e.shiftKey,altKey:e.altKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey,
+        deltaX:dx,deltaY:dy,deltaMode:0,preventDefault:() => e.preventDefault()});
+    };
+    const remainder = (requested,used) =>
+      Math.sign(requested)*Math.max(0,Math.abs(requested)-Math.max(0,Math.sign(requested)*used));
+    const innerScroll = (n,e,dx,dy,touch) => {
       const mode = n.flags & 3;
       if (!mode) return false;
-      const el = n.controller.scrollElement || n.body;
+      const el = n.scroller;
+      if (mode === 3) {
+        if (e.deltaMode === 1) {
+          const line = parseFloat(getComputedStyle(el).lineHeight) || 16;
+          dx *= line;
+          dy *= line;
+        } else if (e.deltaMode === 2) {
+          dx *= el.clientWidth;
+          dy *= el.clientHeight;
+        }
+        const x = el.scrollLeft, y = el.scrollTop;
+        el.scrollBy({left:dx,top:dy,behavior:"instant"});
+        const usedX = el.scrollLeft - x, usedY = el.scrollTop - y;
+        if (usedX || usedY) e.preventDefault();
+        outerScroll(e,remainder(dx,usedX),remainder(dy,usedY));
+        return true;
+      }
       const can = (offset,extent,delta) => delta < 0 ? offset > 0 :
         delta > 0 && offset < extent - 0.5;
+      const rtl = dx && getComputedStyle(el).direction === "rtl";
       if (can(el.scrollTop,el.scrollHeight-el.clientHeight,dy) ||
-          can(el.scrollLeft,el.scrollWidth-el.clientWidth,dx)) {
+          can(rtl ? -el.scrollLeft : el.scrollLeft,el.scrollWidth-el.clientWidth,rtl ? -dx : dx)) {
         if (touch) el.scrollBy(dx,dy);
         return true;
       }
@@ -227,24 +321,29 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     };
     canvas.addEventListener("pointermove",e => {
       const t = touches.get(e.pointerId);
-      if (!t || !t.n.active || e.target.closest?.("input,textarea,[contenteditable]")) return;
+      if (!t) return;
+      if (t.source) {
+        contact(t,12,e);
+        if (denied.has(e.pointerId)) stop(e);
+        return;
+      }
+      if (!t.n.active) return;
       const dx = t.x-e.clientX, dy = t.y-e.clientY;
-      if (!t.panning && Math.hypot(dx,dy) < 6) return;
+      if (!t.panning && Math.max(Math.abs(dx),Math.abs(dy)) < 8) return;
       t.panning = true;
-      denied.add(e.pointerId);
+      deny(e.pointerId);
       t.x = e.clientX;
       t.y = e.clientY;
-      if (!innerScroll(t.n,dx,dy,true))
-        w.routePointer(16,{type:"wheel",clientX:t.x,clientY:t.y,deltaX:dx,deltaY:dy,
-          deltaMode:0,preventDefault() {}});
+      if (!innerScroll(t.n,e,dx,dy,true)) outerScroll(e,dx,dy);
       stop(e);
     },{capture:true,signal});
     const route = (kind,e) => {
+      if (kind === 12 && e.buttons && mouseDrags.has(e.pointerId)) return true;
       const n = owns(e.target);
       if (!n) return false;
       if (kind === 12 && e.pointerType === "mouse" && !e.buttons) return false;
       if (kind !== 16 || e.defaultPrevented) return true;
-      if (!innerScroll(n,e.deltaX,e.deltaY,false)) return false;
+      if (!innerScroll(n,e,e.deltaX,e.deltaY,false)) return false;
       if ((n.flags & 3) === 2) {
         const el = n.controller.scrollElement || n.body;
         if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)
@@ -376,9 +475,8 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
         }
         if (n.visible && (resized || !wasVisible || n.scale !== w.scale)) invalidate(n);
         n.scale = w.scale;
-        const scroller = n.controller.scrollElement || n.body;
-        if ((flags & 3) === 2) scroller.style.overscrollBehavior = "contain";
-        else if (scroller.style.overscrollBehavior === "contain") scroller.style.overscrollBehavior = "";
+        try { configureScroll(n,flags & 3); }
+        catch (error) { fail(n,error); continue; }
         const ready = revision > 0 && revision === n.revision && !n.stale;
         if (ready && n.visible && !n.ready) {
           n.ready = true;
@@ -450,7 +548,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       dispose(nodes.get(id));
       if (!nodes.size) reset();
     };
-    w.elements = {nodes,add,release,stage,data,owns,route,close:reset,fail};
+    w.elements = {nodes,add,release,stage,data,owns,route,contactReply,close:reset,fail};
   }
   return w.elements.add(decode(key,length),decode(ptr,size));
 });
@@ -471,6 +569,9 @@ EM_JS(void, band_html, (int id, double x, double y, double width, double height)
   n?.frame.regions.at(-1).bands.push({x,y,width,height});
 });
 EM_JS(void, release_html, (int id), { Module["scoopWindow"].elements?.release(id); });
+EM_JS(void, contact_html, (int id, int pointer, int result), {
+  Module["scoopWindow"].elements?.contactReply(id,pointer,result);
+});
 EM_JS(void, fail_html, (int id, int clip), {
   const w = Module["scoopWindow"];
   if (!w.glLost && !w.gpuError)
@@ -495,5 +596,6 @@ void scoop_html_band(int id, double x, double y, double width, double height) {
   band_html(id, x, y, width, height);
 }
 void scoop_html_release(int id) { release_html(id); }
+void scoop_html_contact(int id, int pointer, int result) { contact_html(id, pointer, result); }
 void scoop_html_fail(int id) { fail_html(id, 0); }
 void scoop_html_reject(int id) { fail_html(id, 1); }

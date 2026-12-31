@@ -108,3 +108,6 @@ internal fun releaseHost(id: Int) !{}
 
 @Extern(name = "scoop_html_fail")
 internal fun failHost(id: Int) !{}
+
+@Extern(name = "scoop_html_contact")
+internal fun contactReply(id: Int, pointer: Int, result: Int) !{}

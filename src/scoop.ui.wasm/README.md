@@ -51,9 +51,11 @@ const app = await run({canvas, renderer: "auto"});
 | `key` | 采用普通 `ViewKey`。列表中应使用稳定的业务标识。 |
 | `interactive` | 默认为真。关闭后参与绘制和布局，跳过指针与焦点。 |
 | `focus` | `FocusOptions` 支持焦点句柄、遍历顺序和 Tab 停靠。DOM 内部遍历到边界时交给 Scoop。 |
-| `scroll` | `Parent` 交给外层 Scoop，`Nested` 先滚动工厂指定的 `scrollElement` 再衔接外层，`Contained` 限制在内部。内层滚动需设置有限高度和 CSS overflow。 |
+| `scroll` | `Parent` 交给外层 Scoop，`Nested` 先由浏览器滚动，到达边界后下一次增量交给外层，`Managed` 在同一次输入中传递剩余量，`Contained` 限制在内部。 |
 | `fallback` | 缺少 API、Raster 或工厂失败时，在原约束中显示此视图。默认空视图。 |
 | `onStatus`、`onEvent` | 状态包括 `Loading`、`Ready`、`Unavailable`、`Failed(message)`。业务回调接收工厂发出的字符串。 |
+
+内层滚动需要为工厂返回的 `scrollElement` 设置有限尺寸和 CSS overflow。默认为传给工厂的根元素。`Managed` 适合由应用控制的滚动区，会同步设置滚动位置并暂时关闭 CSS 滚动吸附。例如内层还可以下滚 12 像素，收到 40 像素的滚轮事件，外层就会收到 28 像素。依赖原生平滑滚动或吸附的控件可使用 `Nested`。
 
 请在页面结束时调用 `app.close()` 并等待 `app.done`。显式要求不可用的 GPU 后端可能在应用入口前失败，这时由页面处理启动错误。
 

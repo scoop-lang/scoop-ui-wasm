@@ -10,10 +10,17 @@ import scoop.ui.style.material.materialTheme
 import scoop.ui.text.TextEditorState
 import scoop.ui.wasm.*
 
-fun main() {
+fun main(): Int = try {
     handle(Context(ThemeSource(materialTheme()))) {
         runUiApplication("HTML in Canvas", { scope -> Demo(scope) })
     }
+    0
+} catch (error: Exception) {
+    eprintln(error.message ?: "Cannot start the HTML in Canvas example")
+    1
+} catch (error: Throwable) {
+    error.printStackTrace()
+    1
 }
 
 private class Demo(scope: ComponentScope) : Component(scope) {
@@ -25,6 +32,7 @@ private class Demo(scope: ComponentScope) : Component(scope) {
     private val mounted = state(true)
     private val virtual = state(false)
     private val overlap = state(false)
+    private val managedScroll = state(false)
     private val rows = HtmlRows()
     private val text = TextEditorState("Scoop input")
 
@@ -38,6 +46,7 @@ private class Demo(scope: ComponentScope) : Component(scope) {
         val native = text
         val list = virtual
         val badge = overlap
+        val managed = managedScroll
         val records = rows
         val editor = htmlView(
             "editor", data = if (shield.value) "Browser controls" else "Uncovered",
@@ -61,7 +70,8 @@ private class Demo(scope: ComponentScope) : Component(scope) {
             add(
                 htmlView(
                     "notes", height = HtmlExtent.Fixed(108.0),
-                    scroll = HtmlScroll.Nested, fallback = makeLabel("Notes unavailable")
+                    scroll = if (managed.value) HtmlScroll.Managed else HtmlScroll.Nested,
+                    fallback = makeLabel("Notes unavailable")
                 )
             )
             for (index in 1..10)
@@ -133,6 +143,10 @@ private class Demo(scope: ComponentScope) : Component(scope) {
                     }
                     button("Layer HTML", { badge.value = !badge.value })
                     button("1,000 rows", { list.value = !list.value })
+                    button(
+                        if (managed.value) "Scroll: managed" else "Scroll: native",
+                        { managed.value = !managed.value }
+                    )
                 }
             ) {
                 horizontal = AbsoluteAxis.Start(426.0)

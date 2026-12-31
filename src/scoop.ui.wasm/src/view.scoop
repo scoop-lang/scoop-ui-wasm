@@ -25,7 +25,9 @@ public enum HtmlScroll {
     /** Scroll inside first, handing off at the edge. */
     Nested,
     /** Keep scroll inside the HTML subtree. */
-    Contained
+    Contained,
+    /** Consume each axis synchronously and forward its residual to the parent. */
+    Managed
 }
 
 /** State of this mount. A fallback receives the original parent constraints. */
@@ -122,6 +124,21 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
             when (event) {
                 case FocusChanged(_) -> {
                     if (scope.isMounted) scope.requestFrame()
+                }
+
+                case Contact(InputContactEvent.Began(val value)) -> {
+                    @Unsafe {
+                        contactReply(id, value.id.value.toInt(), 1)
+                    }
+                }
+
+                case Contact(InputContactEvent.Cancelled(val pointer, val reason, _)) -> {
+                    @Unsafe {
+                        contactReply(
+                            id, pointer.value.toInt(),
+                            if (reason == InputCancelReason.Claimed) 2 else 0
+                        )
+                    }
                 }
 
                 else -> {}
@@ -253,6 +270,8 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
                 return area.acceptWebPress(pointer, event.button)
             }
 
+            "hit" -> return area.hitTest(Point(event.x, event.y))
+
             "focus" -> {
                 if (!area.hasFocus && !area.requestFocus(FocusOrigin.Pointer)) return false
                 if (event.width > 0.0 && event.height > 0.0)
@@ -366,6 +385,7 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
             case Parent -> 0
             case Nested -> 1
             case Contained -> 2
+            case Managed -> 3
         }
         if (area.hasFocus) flags += 4
         if (rtl) flags += 8

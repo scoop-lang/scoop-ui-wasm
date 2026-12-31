@@ -15,7 +15,7 @@ scripts/build-example.sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory target/site
 ```
 
-打开 [示例](http://127.0.0.1:8080/) 后，先在左侧 HTML 输入框中键入文字，再点 Expand。下方的 Scoop 输入框和内层滚动区会随 HTML 高度变化而移动。右侧按钮可以切换遮挡、圆角、旋转、挂载、模态、两层 HTML 和 1,000 行虚拟列表。
+打开 [示例](http://127.0.0.1:8080/) 后，先在左侧 HTML 输入框中键入文字，再点 Expand。下方的 Scoop 输入框和内层滚动区会随 HTML 高度变化而移动。右侧按钮可以切换遮挡、圆角、旋转、挂载、模态、两层 HTML 和 1,000 行虚拟列表。底部按钮可以在原生滚动和按轴传递剩余量的托管滚动之间切换。
 
 用 `WEBGPU=1 scripts/build-example.sh` 构建包含 Graphite 的版本。浏览器需要 GPU 支持和安全上下文。通过 [WebGPU](http://127.0.0.1:8080/?renderer=webgpu)、[WebGL 2](http://127.0.0.1:8080/?renderer=webgl2) 或 [Raster 回退](http://127.0.0.1:8080/?renderer=raster) 比较相同场景。
 

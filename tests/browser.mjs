@@ -189,6 +189,11 @@ async function editorTest(page) {
   await page.waitForFunction(() => document.activeElement === editor().querySelector("button"));
   await keyboard.press("Tab");
   await page.waitForFunction(() => document.activeElement.tagName === "TEXTAREA");
+  await keyboard.press("Shift+Tab");
+  await page.waitForFunction(() => document.activeElement === editor().querySelector("button"));
+  await keyboard.press("Shift+Tab");
+  await page.waitForFunction(() => document.activeElement === editor().querySelector("input"));
+  assert.equal(await page.evaluate(() => document.activeElement.value), "Hello");
   assert.equal(await page.evaluate(() => editor() === original), true);
   await mouse.click(636,184);
   await page.waitForFunction(() => [...document.querySelectorAll("[data-scoop-shield]")]
@@ -249,6 +254,47 @@ async function virtualTest(page) {
   }
 }
 
+async function touchPanTest(page) {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, y) => session.send("Input.dispatchTouchEvent", {type,
+    touchPoints:y ? [{x:285,y,id:1}] : []});
+  const start = await page.evaluate(() => editor().projection.y);
+  await touch("touchStart",172);
+  for (const y of [164,156,145,130]) {
+    await page.waitForTimeout(20);
+    await touch("touchMove",y);
+  }
+  await page.waitForFunction(y => editor().projection?.y < y-20,start);
+  const atRelease = await page.evaluate(() => editor().projection.y);
+  await touch("touchEnd");
+  await page.waitForFunction(y => editor().inert || editor().projection?.y < y-1,atRelease);
+  assert.equal(await page.evaluate(() => editor().querySelector("button").textContent),"Expand");
+}
+
+async function managedScrollTest(page) {
+  const {mouse} = page;
+  const initial = await page.evaluate(() => {
+    window.initialNotes = notes();
+    const el = notes().firstChild;
+    el.style.scrollSnapType = "y mandatory";
+    el.style.scrollBehavior = "smooth";
+    el.scrollTo({top:el.scrollHeight-el.clientHeight-12,behavior:"instant"});
+    const rect = document.querySelector("canvas").getBoundingClientRect();
+    return {x:rect.x+100,y:rect.y+notes().projection.y+25,top:el.scrollTop,outer:notes().projection.y};
+  });
+  await mouse.click(628,495);
+  await page.waitForFunction(() => notes().firstChild.style.scrollSnapType === "none");
+  await mouse.move(initial.x,initial.y);
+  // One 40 px wheel crossing a boundary with 12 px left inside.
+  await mouse.wheel(0,40);
+  await page.waitForFunction(y => notes().projection?.y < y,initial.outer);
+  const end = await page.evaluate(() => [notes() === initialNotes,notes().firstChild.scrollTop,
+    notes().projection.y]);
+  assert.deepEqual(end,[true,initial.top+12,initial.outer-28]);
+  await mouse.click(628,495);
+  await page.waitForFunction(() => notes().firstChild.style.scrollSnapType === "y mandatory");
+}
+
 async function scrollTest(page) {
   await page.mouse.move(144,142);
   await page.waitForTimeout(300);
@@ -291,7 +337,9 @@ try {
   await run("webgl2", 1, virtualTest);
   await run("webgl2", 1, isolationTest);
   if (process.env.STRESS) await run("webgl2", 1, soakTest);
+  await run("webgl2", 1, managedScrollTest);
   await run("webgl2", 1.25, scrollTest);
+  await run("webgl2", 1.5, touchPanTest);
   await run("webgl2", 2, async function touch(page) {
     await page.touchscreen.tap(288,172);
     await page.waitForFunction(() => editor().offsetHeight > 96);
