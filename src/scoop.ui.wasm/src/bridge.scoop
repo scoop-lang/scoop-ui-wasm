@@ -1,0 +1,110 @@
+package scoop.ui.wasm
+
+import scoop.graphics.*
+import scoop.surface.*
+
+internal fun mountHost(name: String, data: String): Int {
+    @Unsafe {
+        return name
+            .withUtf8Bytes { key, length ->
+                @Unsafe {
+                    return@withUtf8Bytes data
+                        .withUtf8Bytes { bytes, size ->
+                            @Unsafe {
+                                return@withUtf8Bytes mount(key, length.toInt(), bytes, size.toInt())
+                            }
+                        }
+                }
+            }
+    }
+}
+
+internal fun updateHost(id: Int, data: String) {
+    @Unsafe {
+        data
+            .withUtf8Bytes { bytes, size ->
+                @Unsafe {
+                    updateData(id, bytes, size.toInt())
+                }
+            }
+    }
+}
+
+internal fun projectHost(
+    id: Int,
+    size: Size,
+    maximumWidth: Double,
+    revision: Int,
+    flags: Int,
+    regions: Array<WebInputRegion>
+) {
+    @Unsafe {
+        stage(id, size.width, size.height, maximumWidth, revision, flags)
+        for (region in regions) {
+            val origin = region.origin
+            val x = region.unitX
+            val y = region.unitY
+            val r = region.bounds
+            place(
+                id, region.order.toInt(), x.x - origin.x, x.y - origin.y,
+                y.x - origin.x, y.y - origin.y, origin.x, origin.y, r.x, r.y, r.width, r.height
+            )
+            when (region.bands) {
+                case Some(val bands) -> {
+                    if (bands.size == 0L || bands.size > 4096L) {
+                        reject(id)
+                        return
+                    }
+                    for (band in bands)
+                        cover(id, band.x, band.y, band.width, band.height)
+                }
+
+                case None -> {}
+            }
+        }
+    }
+}
+
+@Extern(name = "scoop_html_mount")
+private fun mount(key: Ptr<UInt8>, length: Int, data: Ptr<UInt8>, size: Int): Int !{}
+
+@Extern(name = "scoop_html_data")
+private fun updateData(id: Int, data: Ptr<UInt8>, size: Int) !{}
+
+@Extern(name = "scoop_html_stage")
+private fun stage(
+    id: Int,
+    width: Double,
+    height: Double,
+    maximumWidth: Double,
+    revision: Int,
+    flags: Int
+) !{}
+
+@Extern(name = "scoop_html_region")
+private fun place(
+    id: Int,
+    order: Int,
+    a: Double,
+    b: Double,
+    c: Double,
+    d: Double,
+    tx: Double,
+    ty: Double,
+    x: Double,
+    y: Double,
+    width: Double,
+    height: Double
+) !{}
+
+@Extern(name = "scoop_html_band")
+private fun cover(id: Int, x: Double, y: Double, width: Double, height: Double) !{}
+
+@Extern(name = "scoop_html_reject")
+private fun reject(id: Int) !{}
+
+@Extern(name = "scoop_html_release")
+internal fun releaseHost(id: Int) !{}
+
+@Extern(name = "scoop_html_fail")
+internal fun failHost(id: Int) !{}

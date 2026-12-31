@@ -1,0 +1,34 @@
+schema = 1
+
+[cone]
+group = "scoop"
+name = "scoop.ui.wasm"
+version = "0.1.0"
+kind = "library"
+description = "在 Scoop UI 的 Wasm GC 画布中布局、绘制并交互真实的 HTML 子树"
+categories = ["ui", "graphics"]
+keywords = ["WasmGC", "HTML", "canvas", "WebGL", "WebGPU"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/scoop-lang/scoop-ui-wasm"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-ui-wasm/blob/main/src/scoop.ui.wasm/README.md"
+readme = "README.md"
+supported-targets = ["wasm32-unknown-wasmgc"]
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.2.0"
+"scoop:scoop.graphics" = "0.2.1"
+"scoop:scoop.window" = "0.2.2"
+"scoop:scoop.surface" = "0.2.1"
+"scoop:scoop.ui" = "0.2.0"
+
+[test-dependencies]
+"scoop:scoop.test" = "0.1.0"
+
+[[test.sources]]
+path = "tests"
+
+[[native.sources]]
+path = "native/html.c"

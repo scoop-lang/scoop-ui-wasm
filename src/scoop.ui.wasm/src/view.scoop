@@ -1,0 +1,391 @@
+package scoop.ui.wasm
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.surface.*
+import scoop.ui.*
+import scoop.window.WebElementEvent
+import scoop.window.observeWebElement
+import scoop.window.observeWebGLContext
+
+/** Preferred axis sizing before the parent clamps the result. */
+public enum HtmlExtent {
+    /** Logical pixels. */
+    Fixed(Double),
+    /** Use the finite maximum, or the estimate when unbounded. */
+    Fill,
+    /** Use the latest matching DOM measurement, starting at the estimate. */
+    Content
+}
+
+/** Wheel and touch ownership for a factory's optional scroll element. */
+public enum HtmlScroll {
+    /** Scroll the surrounding Scoop viewport. */
+    Parent,
+    /** Scroll inside first, handing off at the edge. */
+    Nested,
+    /** Keep scroll inside the HTML subtree. */
+    Contained
+}
+
+/** State of this mount. A fallback receives the original parent constraints. */
+public enum HtmlStatus {
+    Loading, Ready, Unavailable, Failed(String)
+}
+
+/**
+ * Embeds a named canvas-local factory at the current scene position. The
+ * payload and event are opaque strings. A factory change creates a new host.
+ */
+public fun htmlView(
+    factory: String,
+    data: String = "",
+    width: HtmlExtent = HtmlExtent.Fill,
+    height: HtmlExtent = HtmlExtent.Content,
+    estimate: Size = Size(240.0, 72.0),
+    baseline: Double? = None,
+    interactive: Boolean = true,
+    scroll: HtmlScroll = HtmlScroll.Parent,
+    focus: FocusOptions = FocusOptions(),
+    fallback: View = empty(),
+    key: ViewKey = ViewKey.Position,
+    onStatus: (HtmlStatus) -> Unit !{Throw<Throwable>} = { _ -> Unit },
+    onEvent: (String) -> Unit !{Throw<Throwable>} = { _ -> Unit }
+): View = element(
+    Configuration(
+        factory, data, width, height, estimate, baseline, interactive, scroll, focus,
+        onStatus, onEvent
+    ), ::HtmlView, [fallback], key
+)
+
+private class Configuration(
+    val factory: String,
+    val data: String,
+    val width: HtmlExtent,
+    val height: HtmlExtent,
+    val estimate: Size,
+    val baseline: Double?,
+    val interactive: Boolean,
+    val scroll: HtmlScroll,
+    val focus: FocusOptions,
+    val onStatus: (HtmlStatus) -> Unit !{Throw<Throwable>},
+    val onEvent: (String) -> Unit !{Throw<Throwable>}
+)
+
+internal fun extent(
+    axis: HtmlExtent,
+    maximum: Double?,
+    estimate: Double,
+    measured: Double?
+): Double = when (axis) {
+    case Fixed(val value) -> value
+    case Fill -> maximum ?: estimate
+    case Content -> measured ?: estimate
+}
+
+internal fun contentHeight(
+    width: Double,
+    measuredAt: Double,
+    measured: Double?,
+    estimate: Double
+): Double = if (width == measuredAt) measured ?: estimate else estimate
+
+private fun natural(axis: HtmlExtent): Boolean = when (axis) {
+    case Content -> true
+    else -> false
+}
+
+private class ChosenLayout(val size: Size, val maximumWidth: Double)
+
+private class HtmlView(private val props: Props<Configuration>, scope: ComponentScope) :
+    Element<ChosenLayout>(scope) {
+    private var config = props.value
+    private var id = 0
+    private var subscription: Closeable? = None
+    private var failed = false
+    private var ready = false
+    private var revision = 0
+    private var pixelsX = 0
+    private var pixelsY = 0
+    private var image: Image? = None
+    private var uploaded = 0
+    private var drawn = 0
+    private var selected = ChosenLayout(Size(0.0, 0.0), -1.0)
+    private var projected: ULong? = None
+    private var projectedScale = 0.0
+    private var measuredWidth: Double? = None
+    private var measuredHeight: Double? = None
+    private var measuredAt = -1.0
+    private var rtl = false
+    private val area = scope
+        .createArea(focusable = true) { _, event ->
+            when (event) {
+                case FocusChanged(_) -> {
+                    if (scope.isMounted) scope.requestFrame()
+                }
+
+                else -> {}
+            }
+        }
+    private val focus = scope.focusTarget(area, config.focus)
+
+    public override fun onMount() {
+        scope.resource { area.observeWebScene { publish() } }
+        scope
+            .resource {
+                scope
+                    .nativeWindow
+                    .observeWebGLContext { lost -> if (lost) dropImage() else scope.requestFrame() }
+            }
+        start()
+    }
+
+    private fun start() {
+        failed = false
+        ready = false
+        projected = None
+        revision = 0
+        measuredWidth = None
+        measuredHeight = None
+        id = mountHost(config.factory, config.data)
+        val current = id
+        if (current > 0) {
+            subscription = Some(
+                scope
+                    .nativeWindow
+                    .observeWebElement(current) { event ->
+                        if (id == current && scope.isMounted) receive(event) else false
+                    }
+            )
+        }
+        area.ignoreSelf = !config.interactive || id <= 0
+        area.focusable = !area.ignoreSelf
+        scope
+            .dispatch {
+                if (id == current)
+                    config
+                        .onStatus(if (current == 0) HtmlStatus.Unavailable else HtmlStatus.Loading)
+            }
+    }
+
+    private fun dropImage() {
+        image?.close()
+        image = None
+        uploaded = 0
+        drawn = 0
+    }
+
+    private fun stop() {
+        val old = id
+        id = 0
+        subscription?.close()
+        subscription = None
+        dropImage()
+        if (old > 0) {
+            @Unsafe {
+                releaseHost(old)
+            }
+        }
+    }
+
+    public override fun onUnmount() {
+        stop()
+    }
+
+    public override fun update(): UiInvalidation {
+        val before = config
+        config = props.value
+        focus.options = config.focus
+        if (before.factory != config.factory) {
+            stop()
+            start()
+        } else if (id > 0) {
+            if (before.data != config.data) {
+                measuredWidth = None
+                measuredHeight = None
+                updateHost(id, config.data)
+            }
+            area.ignoreSelf = !config.interactive || failed
+            area.focusable = !area.ignoreSelf
+        }
+        return UiInvalidation.Layout
+    }
+
+    private fun receive(event: WebElementEvent): Boolean {
+        when (event.kind) {
+            "paint" -> {
+                revision = event.x.toInt()
+                pixelsX = event.width.toInt()
+                pixelsY = event.height.toInt()
+                scope.requestFrame()
+            }
+
+            "measure" -> {
+                val change = (natural(config.width) && measuredWidth != Some(event.width)) ||
+                    (
+                        natural(config.height) &&
+                            (measuredHeight != Some(event.height) || measuredAt != event.x)
+                    )
+                measuredAt = event.x
+                measuredWidth = Some(event.width)
+                measuredHeight = Some(event.height)
+                if (change) scope.requestLayout()
+            }
+
+            "ready" -> {
+                if (!ready) config.onStatus(HtmlStatus.Ready)
+                ready = true
+            }
+
+            "error" -> {
+                failed = true
+                area.ignoreSelf = true
+                area.focusable = false
+                dropImage()
+                scope.requestLayout()
+                config.onStatus(HtmlStatus.Failed(event.data))
+            }
+
+            "event" -> config.onEvent(event.data)
+
+            "press" -> {
+                val pointer = event.pointer ?: return false
+                return area.acceptWebPress(pointer, event.button)
+            }
+
+            "focus" -> {
+                if (!area.hasFocus && !area.requestFocus(FocusOrigin.Pointer)) return false
+                if (event.width > 0.0 && event.height > 0.0)
+                    focus.reveal(Rect(event.x, event.y, event.width, event.height))
+                return true
+            }
+
+            "tab" -> return scope.moveFocus(event.x != 0.0)
+
+            "blur" -> {
+                if (area.hasFocus) area.clearFocus()
+            }
+
+            else -> return false
+        }
+        return true
+    }
+
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        ChosenLayout
+    > {
+        if (id <= 0 || failed) {
+            val metrics = context.measureChild(0L, constraints)
+            context.placeChild(0L, Point(0.0, 0.0))
+            return LayoutResult(metrics, ChosenLayout(metrics.size, -1.0))
+        }
+        context.skipChild(0L, hidden = true)
+        val preferred = extent(
+            config.width,
+            constraints.maxWidth,
+            config.estimate.width,
+            measuredWidth
+        )
+        val width = constraints.constrain(Size(preferred, 0.0)).width
+        val height = extent(
+            config.height, constraints.maxHeight, config.estimate.height,
+            Some(contentHeight(width, measuredAt, measuredHeight, config.estimate.height))
+        )
+        val size = constraints.constrain(Size(width, height))
+        val baseline = when (config.baseline) {
+            case Some(val value) -> Some(if (value > size.height) size.height else value)
+            case None -> None
+        }
+        return LayoutResult(
+            LayoutMetrics(size, baseline),
+            ChosenLayout(size, constraints.maxWidth ?: -1.0)
+        )
+    }
+
+    public override fun scene(context: SceneContext, layout: ChosenLayout) {
+        if (id <= 0 || failed) {
+            context.children()
+            return
+        }
+        selected = layout
+        drawn = 0
+        rtl = context.layoutDirection == LayoutDirection.Rtl
+        val size = layout.size
+        val bounds = Rect(0.0, 0.0, size.width, size.height)
+        if (size.width == 0.0 || size.height == 0.0) {
+            context.place(area, bounds)
+            return
+        }
+        context
+            .withState { child ->
+                child.clipRect(bounds)
+                child.place(area, bounds)
+                child.draw { paint -> draw(paint.canvas, bounds) }
+            }
+    }
+
+    private fun draw(canvas: Canvas, bounds: Rect) {
+        if (revision == 0) return
+        @Unsafe {
+            val visible = captureGeometry(canvas, bounds).use { g -> g.visibleBounds }
+            if (visible == None) return
+        }
+        val prior = image
+        val current = when (prior) {
+            case Some(val old) -> uploaded == revision && canvas.isCompatible(old)
+            case None -> false
+        }
+        if (!current) {
+            val next = canvas.webElementImage(id, pixelsX, pixelsY)
+            when (next) {
+                case Some(_) -> {}
+
+                case None -> {
+                    @Unsafe {
+                        failHost(id)
+                    }
+                    return
+                }
+            }
+            dropImage()
+            image = next
+            uploaded = revision
+        }
+        val texture = image ?: return
+        canvas.drawImage(texture, bounds)
+        drawn = uploaded
+    }
+
+    private fun publish() {
+        if (id <= 0 || failed) return
+        val placed = area.windowBounds != None
+        val visible = placed && area.visibleBounds != None
+        val size = if (placed) selected.size else Size(0.0, 0.0)
+        val scale = scope.nativeWindow.metrics?.scaleFactor ?: 1.0
+        var flags = when (config.scroll) {
+            case Parent -> 0
+            case Nested -> 1
+            case Contained -> 2
+        }
+        if (area.hasFocus) flags += 4
+        if (rtl) flags += 8
+        if (natural(config.width)) flags += 16
+        if (natural(config.height)) flags += 32
+        if (config.interactive) flags += 64
+        if (visible) flags += 128
+        // Layer order, input boundaries and ignoreSelf all invalidate this
+        // revision. A caret blink only needs a fresh texture.
+        val hit = area.webHitRevision()
+        val interactive = visible && config.interactive && drawn > 0
+        val reuse = interactive && projected == Some(hit) && projectedScale == scale
+        if (reuse) flags += 256
+        val regions = if (interactive && !reuse) area.webInputRegions(scale) else []
+        projected = if (interactive) Some(hit) else None
+        projectedScale = scale
+        projectHost(id, size, selected.maximumWidth, if (placed) drawn else 0, flags, regions)
+        if (!placed) {
+            revision = 0
+            dropImage()
+        }
+    }
+}

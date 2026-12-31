@@ -1,0 +1,184 @@
+package scoop.examples.html
+
+import scoop.graphics.*
+import scoop.ui.*
+import scoop.ui.component.*
+import scoop.ui.component.label as makeLabel
+import scoop.ui.component.button as makeButton
+import scoop.ui.style.*
+import scoop.ui.style.material.materialTheme
+import scoop.ui.text.TextEditorState
+import scoop.ui.wasm.*
+
+fun main() {
+    handle(Context(ThemeSource(materialTheme()))) {
+        runUiApplication("HTML in Canvas", { scope -> Demo(scope) })
+    }
+}
+
+private class Demo(scope: ComponentScope) : Component(scope) {
+    private val result = state("Waiting for input")
+    private val masked = state(false)
+    private val tilted = state(false)
+    private val open = state(false)
+    private val cover = state(true)
+    private val mounted = state(true)
+    private val virtual = state(false)
+    private val overlap = state(false)
+    private val rows = HtmlRows()
+    private val text = TextEditorState("Scoop input")
+
+    public override fun render(): View {
+        val output = result
+        val round = masked
+        val rotate = tilted
+        val popup = open
+        val shown = mounted
+        val shield = cover
+        val native = text
+        val list = virtual
+        val badge = overlap
+        val records = rows
+        val editor = htmlView(
+            "editor", data = if (shield.value) "Browser controls" else "Uncovered",
+            key = ViewKey.Text("profile"),
+            fallback = label("HTML unavailable · Scoop fallback"),
+            onEvent = { value -> output.value = value },
+            onStatus = { value ->
+                when (value) {
+                    case Failed(val message) -> eprintln(message)
+                    else -> {}
+                }
+            }
+        )
+        val card = element(Effects(round.value, rotate.value), ::Card, [editor])
+        val body = column {
+            spacing = 12.0
+            label("Scoop UI   /   Scroll over the native controls")
+            if (shown.value) add(card)
+            label(output.value)
+            input(native)
+            add(
+                htmlView(
+                    "notes", height = HtmlExtent.Fixed(108.0),
+                    scroll = HtmlScroll.Nested, fallback = makeLabel("Notes unavailable")
+                )
+            )
+            for (index in 1..10)
+                label(f"Row ${index}    ·    Scoop UI")
+        }
+        val content = if (list.value)
+            virtualList(records, ItemExtent.Fixed(60.0)) {
+                retention = ItemRetention.KeepAlive(3L)
+                overscan = 60.0
+                width = Some(380.0)
+                height = Some(408.0)
+            }
+        else
+            scrollArea(body) {
+                width = Some(380.0)
+                height = Some(408.0)
+            }
+        val front = element(
+            Effects(true, false),
+            ::Card,
+            [
+                htmlView(
+                    "badge",
+                    height = HtmlExtent.Fill,
+                    onEvent = { value -> output.value = value }
+                )
+            ]
+        )
+        return absolute {
+            item(content) {
+                horizontal = AbsoluteAxis.Start(18.0, Some(380.0))
+                vertical = AbsoluteAxis.Start(24.0, Some(408.0))
+            }
+            if (badge.value && !list.value) {
+                item(front) {
+                    horizontal = AbsoluteAxis.Start(50.0, Some(140.0))
+                    vertical = AbsoluteAxis.Start(96.0, Some(48.0))
+                    zIndex = 4
+                }
+            }
+            if (shield.value && !list.value) {
+                item(
+                    button(
+                        "Scoop overlay",
+                        {
+                            shield.value = false;
+                            output.value = "Overlay pressed"
+                        }
+                    )
+                ) {
+                    horizontal = AbsoluteAxis.Start(256.0, Some(128.0))
+                    vertical = AbsoluteAxis.Start(94.0)
+                    zIndex = 5
+                }
+            }
+            item(
+                column {
+                    spacing = 12.0
+                    label("Scene controls")
+                    button("Toggle overlay", { shield.value = !shield.value })
+                    button("Round clip", { round.value = !round.value })
+                    button("Rotate", { rotate.value = !rotate.value })
+                    button("Mount / unmount", { shown.value = !shown.value })
+                    dialog(popup.binding(), makeButton("Close", { popup.value = false })) {
+                        title("Scoop dialog")
+                        description("The editor behind this dialog is inactive.")
+                        trigger("Open modal")
+                        width = 340.0
+                    }
+                    button("Layer HTML", { badge.value = !badge.value })
+                    button("1,000 rows", { list.value = !list.value })
+                }
+            ) {
+                horizontal = AbsoluteAxis.Start(426.0)
+                vertical = AbsoluteAxis.Start(24.0)
+            }
+        }
+    }
+}
+
+private class HtmlRows : ItemSource {
+    public override val count: Long get() = 1000L
+    public override fun keyAt(index: Long): ViewKey = ViewKey.Number(index)
+    public override fun indexOfKey(key: ViewKey): Long? = when (key) {
+        case Number(val index) -> if (index >= 0L && index < count) Some(index) else None
+        else -> None
+    }
+    public override fun build(index: Long): View = htmlView(
+        "row", data = f"${index}",
+        key = keyAt(index), fallback = label(f"Row ${index}")
+    )
+}
+
+private class Effects(val rounded: Boolean, val rotated: Boolean)
+
+private class Card(private val props: Props<Effects>, scope: ComponentScope) :
+    Element<Unit>(scope) {
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > {
+        val metrics = context.measureChild(0L, constraints)
+        context.placeChild(0L, Point(0.0, 0.0))
+        return LayoutResult(metrics, Unit)
+    }
+    public override fun scene(context: SceneContext, layout: Unit) {
+        val size = context.size
+        context
+            .withState { child ->
+                if (props.value.rotated) {
+                    child.translate(12.0, 0.0)
+                    child.rotate(0.065)
+                }
+                if (props.value.rounded) {
+                    path { addRoundRect(Rect(0.0, 0.0, size.width, size.height), 36.0, 36.0) }
+                        .use { outline -> child.clipPath(outline) }
+                }
+                child.children()
+            }
+    }
+}

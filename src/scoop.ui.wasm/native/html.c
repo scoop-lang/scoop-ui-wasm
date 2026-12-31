@@ -1,0 +1,467 @@
+#include <emscripten.h>
+#include <stdint.h>
+
+// The per-window registry lives in the same Emscripten instance as the Skia
+// renderer. All callbacks cross the window's serialized event pump (kind 60).
+// clang-format off
+EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int size), {
+  const w = Module["scoopWindow"], canvas = w.canvas;
+  const decode = (p,n) => new TextDecoder().decode(HEAPU8.subarray(p,p+n));
+  if (!w.elements) {
+    const gpu = w.activeRenderer === "webgpu" && w.gpuDevice?.queue.drawElementImageToTexture;
+    const gl = w.activeRenderer === "webgl2" && w.webgl?.texElementSubImage2D;
+    if (!(gpu || gl) || !["captureElementImage","getElementImageDefaultSize",
+        "updateElementGeometry","clearElementGeometry","requestPaint"]
+          .every(k => typeof canvas[k] === "function")) return 0;
+    const previous = canvas.getAttribute("content");
+    canvas.setAttribute("content","drawable");
+    const nodes = new Map(), roots = new WeakMap(), guards = new Map();
+    const abort = new AbortController(), signal = abort.signal;
+    const owns = target => {
+      while (target && target !== canvas) {
+        const node = roots.get(target);
+        if (node) return node;
+        target = target.parentNode || target.host;
+      }
+    };
+    const send = (n,kind,data="",fields=[],reply) => {
+      if (nodes.has(n.id) && !w.closed)
+        w.send(60,[n.id,...fields],[kind,data],reply);
+    };
+    const ask = (n,kind,args) => {
+      if (w.busy || !w.deliver) return false;
+      const reply = {};
+      send(n,kind,"",args,reply);
+      return !!reply.accepted;
+    };
+    const layer = () => {
+      const el = document.createElement("div");
+      el.setAttribute("drawable","");
+      el.style.cssText = "box-sizing:border-box;display:block;overflow:clip;position:relative;" +
+        "padding:0;margin:0;border:0;isolation:isolate;cursor:auto;pointer-events:auto";
+      return el;
+    };
+    const clear = (n,retain = false) => {
+      if (n.active) canvas.clearElementGeometry(n.el);
+      n.active = false;
+      if (!retain && !n.el.inert) n.el.inert = true;
+    };
+    const fail = (n,error) => {
+      if (!n || n.failed) return;
+      n.failed = true;
+      clear(n);
+      n.snapshot?.close();
+      n.snapshot = null;
+      send(n,"error",String(error?.message || error));
+    };
+    const dispose = n => {
+      if (!n || !nodes.delete(n.id)) return;
+      n.observer?.disconnect();
+      n.cancel.abort();
+      clear(n);
+      n.snapshot?.close();
+      roots.delete(n.el);
+      try { n.controller?.dispose?.(); }
+      catch (error) { console.error("HtmlView disposal failed",error); }
+      n.el.remove();
+    };
+    const reset = () => {
+      abort.abort();
+      for (const n of nodes.values()) dispose(n);
+      for (const el of guards.values()) {
+        canvas.clearElementGeometry(el);
+        el.remove();
+      }
+      guards.clear();
+      if (previous === null) canvas.removeAttribute("content");
+      else canvas.setAttribute("content",previous);
+      w.elements = w.elementImage = undefined;
+    };
+    const invalidate = n => {
+      n.dirty = true;
+      n.stale = true;
+      canvas.requestPaint();
+    };
+    const observe = n => {
+      if (!n.placed || n.failed || !nodes.has(n.id)) return;
+      const cw = n.body.offsetWidth, ch = n.body.offsetHeight;
+      const signature = [n.width,cw,ch,n.generation].join("/");
+      if (signature === n.measured) return;
+      n.measured = signature;
+      if (n.flags & 48) send(n,"measure","",[n.width,n.height,cw,ch]);
+    };
+    const add = (name,data) => {
+      const id = w.elementSequence = (w.elementSequence || 0) + 1;
+      const el = layer(), body = document.createElement("div");
+      el.inert = true;
+      el.tabIndex = -1;
+      el.dataset.scoopHtml = name;
+      el.style.width = el.style.height = "0px";
+      body.style.cssText = "display:flow-root;box-sizing:border-box";
+      el.append(body);
+      const n = {id,el,body,revision:0,generation:0,dirty:true,cancel:new AbortController()};
+      nodes.set(id,n);
+      roots.set(el,n);
+      canvas.append(el);
+      try {
+        const factories = canvas.scoopHtmlViews;
+        if (!factories || !Object.hasOwn(factories,name) || typeof factories[name] !== "function")
+          throw Error("Unknown HtmlView factory: " + name);
+        n.controller = factories[name](body,data,value => send(n,"event",String(value)),
+          n.cancel.signal) || {};
+        n.observer = new ResizeObserver(() => observe(n));
+        n.observer.observe(body);
+      } catch (error) {
+        queueMicrotask(() => fail(n,error));
+      }
+      return id;
+    };
+    const data = (id,value) => {
+      const n = nodes.get(id);
+      if (!n || n.failed) return;
+      try {
+        if (!n.controller.update) throw Error("HtmlView factory needs update(data)");
+        n.controller.update(value);
+        n.generation++;
+        n.measured = undefined;
+        invalidate(n);
+      } catch (error) { fail(n,error); }
+    };
+    w.elementImage = (id,width,height) => {
+      const n = nodes.get(id);
+      return n && n.px === width && n.py === height ? n.snapshot : null;
+    };
+    canvas.addEventListener("paint", event => {
+      const changed = new Set(event.changedElements);
+      for (const n of nodes.values()) {
+        if (n.failed || !n.width || !n.height || !n.visible) continue;
+        if (!n.dirty && !changed.has(n.el)) continue;
+        try {
+          const snapshot = canvas.captureElementImage(n.el);
+          const {width,height} = canvas.getElementImageDefaultSize(snapshot);
+          if (!width || !height || width > 8192 || height > 8192 || width*height > 16777216) {
+            snapshot.close();
+            throw Error("HtmlView snapshot is empty or exceeds the texture budget");
+          }
+          n.snapshot?.close();
+          n.snapshot = snapshot;
+          n.px = Math.ceil(width);
+          n.py = Math.ceil(height);
+          n.dirty = n.stale = false;
+          send(n,"paint","",[++n.revision,0,n.px,n.py]);
+        } catch (error) { fail(n,error); }
+      }
+    },{signal});
+    canvas.addEventListener("webglcontextlost",() => {
+      for (const n of nodes.values()) clear(n);
+    },{signal});
+    canvas.addEventListener("webglcontextrestored",() => {
+      for (const n of nodes.values()) invalidate(n);
+    },{signal});
+
+    // Capture before page listeners. Never synthesize a replacement click.
+    const denied = new Set(), touches = new Map();
+    const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const point = e => {
+      const r = w.rect();
+      return [e.clientX-r.left,e.clientY-r.top];
+    };
+    canvas.addEventListener("pointerdown", e => {
+      const n = owns(e.target);
+      denied.delete(e.pointerId);
+      if (!n) return;
+      const flags = +e.shiftKey | +e.ctrlKey<<1 | +e.altKey<<2 | +e.metaKey<<3;
+      if (!n.active || !ask(n,"press",[...point(e),0,0,flags,e.button])) {
+        denied.add(e.pointerId);
+        stop(e);
+        return;
+      }
+      if (e.pointerType === "touch")
+        touches.set(e.pointerId,{n,x:e.clientX,y:e.clientY});
+    },{capture:true,signal});
+    for (const type of ["click","auxclick","contextmenu","pointerup","pointercancel"])
+      canvas.addEventListener(type,e => {
+        if (type === "pointerup" || type === "pointercancel") touches.delete(e.pointerId);
+        if (denied.has(e.pointerId)) {
+          stop(e);
+          if (type !== "pointerup") denied.delete(e.pointerId);
+        }
+      },{capture:true,signal});
+    const innerScroll = (n,dx,dy,touch) => {
+      const mode = n.flags & 3;
+      if (!mode) return false;
+      const el = n.controller.scrollElement || n.body;
+      const can = (offset,extent,delta) => delta < 0 ? offset > 0 :
+        delta > 0 && offset < extent - 0.5;
+      if (can(el.scrollTop,el.scrollHeight-el.clientHeight,dy) ||
+          can(el.scrollLeft,el.scrollWidth-el.clientWidth,dx)) {
+        if (touch) el.scrollBy(dx,dy);
+        return true;
+      }
+      return mode === 2;
+    };
+    canvas.addEventListener("pointermove",e => {
+      const t = touches.get(e.pointerId);
+      if (!t || !t.n.active || e.target.closest?.("input,textarea,[contenteditable]")) return;
+      const dx = t.x-e.clientX, dy = t.y-e.clientY;
+      if (!t.panning && Math.hypot(dx,dy) < 6) return;
+      t.panning = true;
+      denied.add(e.pointerId);
+      t.x = e.clientX;
+      t.y = e.clientY;
+      if (!innerScroll(t.n,dx,dy,true))
+        w.routePointer(16,{type:"wheel",clientX:t.x,clientY:t.y,deltaX:dx,deltaY:dy,
+          deltaMode:0,preventDefault() {}});
+      stop(e);
+    },{capture:true,signal});
+    const route = (kind,e) => {
+      const n = owns(e.target);
+      if (!n) return false;
+      if (kind !== 16 || e.defaultPrevented) return true;
+      if (!innerScroll(n,e.deltaX,e.deltaY,false)) return false;
+      if ((n.flags & 3) === 2) {
+        const el = n.controller.scrollElement || n.body;
+        if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)
+          e.preventDefault();
+      }
+      return true;
+    };
+    document.addEventListener("keydown", e => {
+      if (e.key === "Tab" && w.inside(document.activeElement)) w.reverseElementTab = e.shiftKey;
+    }, {capture:true,signal});
+    const stops = n => Array.from(n.body.querySelectorAll(
+      "a[href],button,input,textarea,select,[contenteditable],[tabindex]"))
+      .filter(el => !el.disabled && el.tabIndex >= 0 && !el.closest("[inert]") && el.checkVisibility())
+      .sort((a,b) => (a.tabIndex || 32768) - (b.tabIndex || 32768));
+    canvas.addEventListener("keydown",e => {
+      const n = owns(e.target);
+      if (!n || !n.active || e.defaultPrevented || e.isComposing || e.key !== "Tab" ||
+          e.metaKey || e.altKey || e.ctrlKey) return;
+      const list = stops(n);
+      const next = list[list.indexOf(e.target)+(e.shiftKey ? -1 : 1)];
+      if (next) {
+        next.focus({preventScroll:true});
+        e.preventDefault();
+      } else if (ask(n,"tab",[+e.shiftKey])) {
+        e.preventDefault();
+        w.reverseElementTab = e.shiftKey;
+      }
+    },{signal});
+    const reveal = n => {
+      const target = document.activeElement;
+      if (!n.active || !n.el.contains(target)) return;
+      const rect = target.getBoundingClientRect(), base = n.el.getBoundingClientRect();
+      send(n,"focus","",[rect.left-base.left,rect.top-base.top,rect.width,rect.height]);
+    };
+    canvas.addEventListener("focusin",e => {
+      const n = owns(e.target);
+      if (n) { w.focusChange(); reveal(n); }
+    },{signal});
+    canvas.addEventListener("focusout",e => {
+      const n = owns(e.target);
+      if (n && !n.el.contains(e.relatedTarget)) queueMicrotask(() => {
+        w.focusChange();
+        if (n.active && !n.el.contains(document.activeElement)) send(n,"blur");
+      });
+    },{signal});
+    document.addEventListener("selectionchange",() => {
+      const n = owns(document.activeElement);
+      if (n) reveal(n);
+    },{signal});
+
+    // Input shapes travel in window logical units. Only canvasClip and the
+    // CSS path on overlapping HTML roots require an inverse transformation.
+    const polygon = (matrix,rect) => {
+      const {x,y,width,height} = rect;
+      return [[x,y],[x+width,y],[x+width,y+height],[x,y+height]].map(([x,y]) =>
+        matrix.transformPoint({x,y}));
+    };
+    const path = (matrix,rects) => rects.map(rect => "M" +
+      polygon(matrix,rect).map(p => p.x.toFixed(3)+" "+p.y.toFixed(3)).join("L")+"Z").join("");
+    const clip = (matrix,rect) => {
+      const points = polygon(matrix,rect);
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      return {x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y};
+    };
+    const overlap = (a,b) => a.x < b.x+b.width && b.x < a.x+a.width &&
+      a.y < b.y+b.height && b.y < a.y+a.height;
+    const guard = (key,r,negative,used) => {
+      const {x,y,width,height} = r.bounds;
+      let el = guards.get(key);
+      if (!el) {
+        el = layer();
+        el.setAttribute("aria-hidden","true");
+        el.dataset.scoopShield = "";
+        canvas.append(el);
+        guards.set(key,el);
+      }
+      used.add(key);
+      const matrix = new DOMMatrix().translate(x,y);
+      el.style.width = width+"px";
+      el.style.height = height+"px";
+      if (r.bands.length) {
+        const inverse = matrix.inverse();
+        const d = (negative ? path(inverse,[r.bounds]) : "") + path(inverse,r.bands);
+        el.style.clipPath = "path(evenodd, '" + d + "')";
+        if (!el.style.clipPath) throw Error("Cannot represent hit region");
+      } else el.style.clipPath = "";
+      canvas.updateElementGeometry(el,{canvasTransform:matrix});
+    };
+
+    // Commit a complete accepted scene in input order in one microtask.
+    // No application callback or rejected scene can move an active element.
+    let pending = false;
+    const commit = () => {
+      pending = false;
+      if (signal.aborted || w.glLost || w.closed) return;
+      const layers = new Map(), used = new Set();
+      for (const n of nodes.values()) {
+        const frame = n.frame;
+        if (n.failed || !frame) continue;
+        const {width,height,maximumWidth,flags,revision,regions} = frame;
+        n.placed = width > 0 || height > 0;
+        const wasVisible = n.visible;
+        n.visible = !!(flags & 128);
+        if (!n.placed) {
+          clear(n);
+          n.snapshot?.close();
+          n.snapshot = null;
+          n.width = n.height = 0;
+          continue;
+        }
+        if (width !== n.width || height !== n.height || maximumWidth !== n.maximumWidth ||
+            ((n.flags ^ flags) & 56)) {
+          n.maximumWidth = maximumWidth;
+          n.width = width;
+          n.height = height;
+          n.el.style.width = width+"px";
+          n.el.style.height = height+"px";
+          n.el.dir = flags & 8 ? "rtl" : "ltr";
+          n.body.style.maxWidth = maximumWidth < 0 ? "none" : maximumWidth+"px";
+          n.body.style.width = flags & 16 ? "max-content" : "100%";
+          n.body.style.height = flags & 32 ? "auto" : "100%";
+          n.measured = undefined;
+          invalidate(n);
+        }
+        if (n.visible && !wasVisible && !n.dirty) invalidate(n);
+        n.flags = flags;
+        const scroller = n.controller.scrollElement || n.body;
+        if ((flags & 3) === 2) scroller.style.overscrollBehavior = "contain";
+        else if (scroller.style.overscrollBehavior === "contain") scroller.style.overscrollBehavior = "";
+        if (n.measured === undefined) observe(n);
+        const ready = revision > 0 && revision === n.revision && !n.stale;
+        if (ready && !n.ready) {
+          n.ready = true;
+          send(n,"ready");
+        }
+        if (!ready || !regions.length || !(flags & 64)) {
+          // A controlled text update or resize must not end a composition.
+          clear(n,!ready && n.visible && (flags & 4) && n.el.contains(document.activeElement));
+          continue;
+        }
+        const r = regions[0];
+        layers.set(r.order,{n,r});
+        for (const item of regions.slice(1))
+          if (!layers.has(item.order)) layers.set(item.order,{r:item});
+      }
+      const below = [];
+      for (const [order,{n,r}] of [...layers].sort((a,b) => a[0]-b[0])) {
+        try {
+          if (!n) { guard(order,r,false,used); continue; }
+          const inverse = r.matrix.inverse();
+          if (!Number.isFinite(inverse.a)) { clear(n); continue; }
+          const complex = r.bands.length > 0;
+          const through = complex && below.some(b => overlap(b,r.bounds));
+          const mask = through ? "path('" + path(inverse,r.bands) + "')" : "";
+          if ((n.mask || "") !== mask) {
+            n.mask = mask;
+            n.el.style.clipPath = mask;
+            if (mask && !n.el.style.clipPath) throw Error("Unsupported HTML clip");
+            invalidate(n);
+            clear(n);
+            continue;
+          }
+          canvas.updateElementGeometry(n.el,{
+            canvasTransform:r.matrix,canvasClip:clip(inverse,r.bounds)
+          });
+          n.el.inert = false;
+          n.active = true;
+          if (complex && !through) guard("clip"+order,r,true,used);
+          below.push(r.bounds);
+          if ((n.flags & 4) && !n.el.contains(document.activeElement) && w.hasFocus()) {
+            const list = stops(n);
+            (list.at(w.reverseElementTab ? -1 : 0) || n.el).focus({preventScroll:true});
+            w.reverseElementTab = false;
+          } else if (!(n.flags & 4) && n.el.contains(document.activeElement)) {
+            canvas.focus({preventScroll:true});
+          }
+        } catch (error) {
+          if (n) fail(n,error);
+          else for (const candidate of nodes.values()) fail(candidate,error);
+        }
+      }
+      for (const [key,el] of guards) if (!used.has(key)) {
+        canvas.clearElementGeometry(el);
+        el.remove();
+        guards.delete(key);
+      }
+    };
+    const stage = (id,width,height,maximumWidth,revision,flags) => {
+      const n = nodes.get(id);
+      if (!n) return;
+      const regions = (flags & 256) && n.frame ? n.frame.regions : [];
+      n.frame = {width,height,maximumWidth,revision,flags,regions};
+      if (!pending) { pending = true; queueMicrotask(commit); }
+    };
+    const release = id => {
+      dispose(nodes.get(id));
+      if (!nodes.size) reset();
+    };
+    w.elements = {nodes,add,release,stage,data,owns,route,close:reset,fail};
+  }
+  return w.elements.add(decode(key,length),decode(ptr,size));
+});
+
+EM_JS(void, update_html, (int id, const uint8_t *ptr, int size), {
+  Module["scoopWindow"].elements?.data(id,new TextDecoder().decode(HEAPU8.subarray(ptr,ptr+size)));
+});
+EM_JS(void, stage_html, (int id, double width, double height, double maximum, int revision, int flags), {
+  Module["scoopWindow"].elements?.stage(id,width,height,maximum,revision,flags);
+});
+EM_JS(void, region_html, (int id, int order, double a, double b, double c, double d,
+                         double tx, double ty, double x, double y, double width, double height), {
+  const n = Module["scoopWindow"].elements?.nodes.get(id);
+  n?.frame.regions.push({order,matrix:new DOMMatrix([a,b,c,d,tx,ty]),bounds:{x,y,width,height},bands:[]});
+});
+EM_JS(void, band_html, (int id, double x, double y, double width, double height), {
+  const n = Module["scoopWindow"].elements?.nodes.get(id);
+  n?.frame.regions.at(-1).bands.push({x,y,width,height});
+});
+EM_JS(void, release_html, (int id), { Module["scoopWindow"].elements?.release(id); });
+EM_JS(void, fail_html, (int id, int clip), {
+  const w = Module["scoopWindow"];
+  if (!w.glLost && !w.gpuError)
+    w.elements?.fail(w.elements.nodes.get(id),clip ? "Hit region exceeds budget" : "Texture import failed");
+});
+// clang-format on
+
+int scoop_html_mount(const uint8_t *key, int length, const uint8_t *data, int size) {
+  return mount_html(key, length, data, size);
+}
+void scoop_html_data(int id, const uint8_t *data, int size) {
+  update_html(id, data, size);
+}
+void scoop_html_stage(int id, double width, double height, double maximum, int revision, int flags) {
+  stage_html(id, width, height, maximum, revision, flags);
+}
+void scoop_html_region(int id, int order, double a, double b, double c, double d,
+                       double tx, double ty, double x, double y, double width, double height) {
+  region_html(id, order, a, b, c, d, tx, ty, x, y, width, height);
+}
+void scoop_html_band(int id, double x, double y, double width, double height) {
+  band_html(id, x, y, width, height);
+}
+void scoop_html_release(int id) { release_html(id); }
+void scoop_html_fail(int id) { fail_html(id, 0); }
+void scoop_html_reject(int id) { fail_html(id, 1); }

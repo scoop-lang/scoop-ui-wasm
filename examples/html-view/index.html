@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Scoop UI · HTML in Canvas</title>
+<style>
+  body { margin:0; background:#edf1f5; color:#203748; font:16px/1.5 system-ui }
+  main { width:min(780px,100%); margin:auto }
+  h1 { font:600 1.3rem system-ui; margin:20px 12px 12px }
+  canvas { display:block; width:100%; height:480px; background:white }
+  p { margin:12px }
+  .editor { background:rgb(22, 112, 118); color:white; padding:14px; font:16px/24px system-ui }
+  .editor button,.editor input { border:0; box-sizing:border-box; border-radius:6px; padding:8px;
+    font:15px/20px system-ui; color:#183137; background:white; margin:4px }
+  .editor button { background:#ffdb7c; cursor:pointer }
+  .editor input { width:160px }
+  .editor :focus-visible { outline:3px solid #86e7ee; outline-offset:1px }
+</style>
+<main>
+  <h1>HTML in Canvas</h1>
+  <canvas aria-label="Scoop UI"></canvas>
+  <p role="status">Loading…</p>
+</main>
+<script type="module">
+  import run from "./demo.web/app.mjs";
+  const canvas = document.querySelector("canvas");
+  const status = document.querySelector("[role=status]");
+  const params = new URLSearchParams(location.search);
+  canvas.scoopHtmlViews = {
+    row(root, data) {
+      root.style.cssText += ";background:#e8f1f7;color:#183137;font:16px/36px system-ui;padding:12px;border-bottom:1px solid white";
+      const update = text => { root.textContent = "HTML row " + text; };
+      update(data);
+      return {update};
+    },
+    badge(root, data, emit, signal) {
+      const button = document.createElement("button");
+      button.style.cssText = "background:#ffdb7c;color:#183137;width:100%;height:100%;border:0;cursor:pointer";
+      button.textContent = "Second HTML";
+      button.addEventListener("click", () => {
+        button.textContent = "Pressed";
+        emit("Second HTML pressed");
+      }, {signal});
+      root.append(button);
+    },
+    notes(root) {
+      root.style.cssText += ";overflow:auto;background:#e8f1f7;padding:8px;color:#203748;font:15px/26px system-ui";
+      for (let i=1; i<=9; i++) {
+        const line = document.createElement("div");
+        line.textContent = "HTML scroll area · Note " + i;
+        root.append(line);
+      }
+      return {scrollElement:root};
+    },
+    editor(root, data, emit, signal) {
+      const panel = document.createElement("section");
+      panel.className = "editor";
+      const title = document.createElement("div");
+      const input = document.createElement("input");
+      input.setAttribute("aria-label","Native name");
+      input.placeholder = "Native input";
+      const button = document.createElement("button");
+      button.textContent = "Expand";
+      const details = document.createElement("div");
+      details.hidden = true;
+      details.textContent = "The browser measures this paragraph. The controls below move with the new height.";
+      const update = value => { title.textContent = value || "HTML editor"; };
+      update(data);
+      button.addEventListener("click", () => {
+        details.hidden = !details.hidden;
+        button.textContent = details.hidden ? "Expand" : "Collapse";
+        emit(button.textContent);
+      }, {signal});
+      input.addEventListener("input", () => emit(input.value), {signal});
+      panel.append(title,input,button,details);
+      root.append(panel);
+      return {update};
+    }
+  };
+  try {
+    const app = await run({canvas, renderer:params.get("renderer") || "auto",
+      write(fd,bytes) { (fd === 1 ? console.log : console.error)(new TextDecoder().decode(bytes)); }
+    });
+    if (typeof app === "number") throw Error("Exited with code " + app);
+    window.app = app;
+    status.textContent = app.renderer + " · Scroll over the editor, type a name or expand the card.";
+    addEventListener("pagehide", event => { if (!event.persisted) app.close(); });
+    status.textContent = "Closed with code " + await app.done;
+  } catch (error) {
+    status.textContent = String(error);
+    console.error(error);
+  }
+</script>
+</html>

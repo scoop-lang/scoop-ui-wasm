@@ -1,0 +1,26 @@
+package scoop.ui.wasm
+
+import scoop.graphics.Size
+import scoop.test.*
+import scoop.ui.Constraints
+
+@Test
+private class HtmlMeasureTest {
+    @Test
+    fun `finite fill and unbounded estimates use parent constraints`() {
+        assertEquals(480.0, extent(HtmlExtent.Fill, Some(480.0), 200.0, None))
+        assertEquals(200.0, extent(HtmlExtent.Fill, None, 200.0, Some(120.0)))
+        val preferred = extent(HtmlExtent.Fixed(96.0), Some(40.0), 30.0, Some(60.0))
+        assertEquals(
+            40.0,
+            Constraints(maxHeight = Some(40.0)).constrain(Size(0.0, preferred)).height
+        )
+    }
+
+    @Test
+    fun `intrinsic height changes only at the measured width`() {
+        assertEquals(72.0, contentHeight(320.0, 480.0, Some(108.0), 72.0))
+        assertEquals(108.0, contentHeight(480.0, 480.0, Some(108.0), 72.0))
+        assertEquals(0.0, contentHeight(480.0, 480.0, Some(0.0), 72.0))
+    }
+}

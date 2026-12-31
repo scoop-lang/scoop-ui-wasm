@@ -1,0 +1,7 @@
+{
+  "name": "scoop-ui-wasm-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/browser.mjs" },
+  "devDependencies": { "playwright-core": "1.66.1", "pngjs": "7.0.0" }
+}
