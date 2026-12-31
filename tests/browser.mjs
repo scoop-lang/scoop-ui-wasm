@@ -65,7 +65,11 @@ async function run(renderer, ratio, test, unsupported = false) {
     for (const [object,key] of [[WebGL2RenderingContext.prototype,"texElementSubImage2D"],
         [window.GPUQueue?.prototype,"drawElementImageToTexture"]]) {
       const fn = object?.[key];
-      if (fn) object[key] = function(...args) { window.uploads++; return fn.apply(this,args); };
+      if (fn) object[key] = function(...args) {
+        window.uploads++;
+        window.uploadScale = devicePixelRatio;
+        return fn.apply(this,args);
+      };
     }
     window.editor = () => document.querySelector("[data-scoop-html=editor]");
     window.notes = () => document.querySelector("[data-scoop-html=notes]");
@@ -99,9 +103,12 @@ async function run(renderer, ratio, test, unsupported = false) {
   }
 }
 
-async function sample(page, x, y) {
-  const image = PNG.sync.read(await page.screenshot({scale:"css"}));
-  const start = (image.width*y+x)*4;
+async function sample(page, x, y, session) {
+  const image = PNG.sync.read(session ?
+    Buffer.from((await session.send("Page.captureScreenshot")).data,"base64") :
+    await page.screenshot({scale:"css"}));
+  const ratio = image.width / page.viewportSize().width;
+  const start = (image.width*Math.round(y*ratio)+Math.round(x*ratio))*4;
   return Array.from(image.data.subarray(start,start+3));
 }
 // Start another complete instance in this document. A failed factory, shutdown
@@ -254,6 +261,46 @@ async function virtualTest(page) {
   }
 }
 
+async function densityTest(page) {
+  const session = await page.context().newCDPSession(page);
+  await page.mouse.click(145,166);
+  await page.keyboard.type("abcDEF");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.evaluate(() => {
+    window.box = editor().querySelector("input");
+    // Pin one measurement to the previous display, then return the true
+    // extent on import. This reproduces the race independently of CDP timing.
+    const canvas = document.querySelector("canvas");
+    const getSize = canvas.getElementImageDefaultSize.bind(canvas);
+    canvas.getElementImageDefaultSize = image => {
+      const size = getSize(image);
+      if (devicePixelRatio !== 1 && !window.simulatedResize) {
+        window.simulatedResize = true;
+        return {width:size.width/2,height:size.height/2};
+      }
+      return size;
+    };
+  });
+  // Capture on the same CDP session to avoid resetting the emulated scale.
+  for (const ratio of [1.25,1.5,2,1]) {
+    await session.send("Emulation.setDeviceMetricsOverride",{
+      width:900,height:640,deviceScaleFactor:ratio,mobile:false
+    });
+    // CDP changing only the scale may not fire resize or media-query events.
+    // Check the window's first real input on the new display as well.
+    await page.mouse.move(424,191+ratio*20);
+    await page.waitForFunction(scale => devicePixelRatio === scale && uploadScale === scale &&
+      document.querySelector("canvas").width === 780*scale && editor()?.projection &&
+      !editor().inert,ratio);
+    const state = await page.evaluate(() => [document.activeElement === box,box.value,
+      box.selectionStart,box.selectionEnd,document.elementFromPoint(144,166) === box]);
+    assert.deepEqual(state,[true,"abcDEF",4,6,true]);
+    assert.deepEqual(await sample(page,86,130,session),[22,112,118]);
+  }
+  assert.equal(await page.evaluate(() => window.simulatedResize),true);
+}
+
 async function touchPanTest(page) {
   const session = await page.context().newCDPSession(page);
   const touch = (type, y) => session.send("Input.dispatchTouchEvent", {type,
@@ -338,6 +385,7 @@ try {
   await run("webgl2", 1, isolationTest);
   if (process.env.STRESS) await run("webgl2", 1, soakTest);
   await run("webgl2", 1, managedScrollTest);
+  await run("webgl2", 1, densityTest);
   await run("webgl2", 1.25, scrollTest);
   await run("webgl2", 1.5, touchPanTest);
   await run("webgl2", 2, async function touch(page) {
@@ -346,7 +394,10 @@ try {
   });
   await run("raster", 1, async () => {});
   await run("webgl2", 1, async () => {}, true);
-  if (process.env.TEST_WEBGPU) await run("webgpu", 1, editorTest);
+  if (process.env.TEST_WEBGPU) {
+    await run("webgpu", 1, editorTest);
+    await run("webgpu", 1, densityTest);
+  }
 } finally {
   await browser.close();
   server.close();

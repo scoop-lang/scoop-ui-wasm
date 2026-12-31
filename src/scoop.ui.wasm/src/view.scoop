@@ -355,6 +355,16 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
             case None -> false
         }
         if (!current) {
+            @Unsafe {
+                if (canImport(id, pixelsX, pixelsY) == 0) {
+                    when (prior) {
+                        case Some(val old) ->
+                            if (canvas.isCompatible(old)) canvas.drawImage(old, bounds)
+                        case None -> {}
+                    }
+                    return
+                }
+            }
             val next = canvas.webElementImage(id, pixelsX, pixelsY)
             when (next) {
                 case Some(_) -> {}

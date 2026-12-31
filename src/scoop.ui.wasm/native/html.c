@@ -157,6 +157,20 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       const n = nodes.get(id);
       return n && n.px === width && n.py === height ? n.snapshot : null;
     };
+    // The browser computes an ElementImage's default size against the current
+    // canvas. Moving between displays can change it after paint but before
+    // Skia allocates the texture. Never import into an obsolete allocation.
+    const canImport = (id,width,height) => {
+      const n = nodes.get(id);
+      if (!n || n.failed) return false;
+      try {
+        const size = n.snapshot && canvas.getElementImageDefaultSize(n.snapshot);
+        if (size && n.px === width && n.py === height &&
+            Math.ceil(size.width) === width && Math.ceil(size.height) === height) return true;
+        invalidate(n);
+      } catch (error) { fail(n,error); }
+      return false;
+    };
     canvas.addEventListener("paint", event => {
       const changed = new Set(event.changedElements);
       for (const n of nodes.values()) {
@@ -548,7 +562,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       dispose(nodes.get(id));
       if (!nodes.size) reset();
     };
-    w.elements = {nodes,add,release,stage,data,owns,route,contactReply,close:reset,fail};
+    w.elements = {nodes,add,release,stage,data,owns,route,contactReply,canImport,close:reset,fail};
   }
   return w.elements.add(decode(key,length),decode(ptr,size));
 });
@@ -569,6 +583,9 @@ EM_JS(void, band_html, (int id, double x, double y, double width, double height)
   n?.frame.regions.at(-1).bands.push({x,y,width,height});
 });
 EM_JS(void, release_html, (int id), { Module["scoopWindow"].elements?.release(id); });
+EM_JS(int, can_import_html, (int id, int width, int height), {
+  return Module["scoopWindow"].elements?.canImport(id,width,height) ? 1 : 0;
+});
 EM_JS(void, contact_html, (int id, int pointer, int result), {
   Module["scoopWindow"].elements?.contactReply(id,pointer,result);
 });
@@ -596,6 +613,7 @@ void scoop_html_band(int id, double x, double y, double width, double height) {
   band_html(id, x, y, width, height);
 }
 void scoop_html_release(int id) { release_html(id); }
+int scoop_html_can_import(int id, int width, int height) { return can_import_html(id,width,height); }
 void scoop_html_contact(int id, int pointer, int result) { contact_html(id, pointer, result); }
 void scoop_html_fail(int id) { fail_html(id, 0); }
 void scoop_html_reject(int id) { fail_html(id, 1); }
