@@ -44,6 +44,8 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 
 [绑定生成器和本地运行说明](js-binding/README.md)介绍了如何用 `@JsExport` 和 Scoop LSP 生成独立的 JS SDK、DOM 宿主与带 TypeScript 声明的 React 入口。Vue 和 Svelte 提供最小绑定示例。
 
+Scoop 侧的绑定分为三个 Wasm GC 库。业务代码用 [scoop.js](js-binding/src/scoop.js/README.md) 标记导出方法，生成的服务入口使用 [scoop.js.runtime](js-binding/src/scoop.js.runtime/README.md)，组件入口再使用 [scoop.ui.wasm.bridge](js-binding/src/scoop.ui.wasm.bridge/README.md)。三个库从 `0.1.0` 开始独立发布。当前生成器在仓库内运行，npm 工具见[下一阶段设计](docs/js-binding-npm.md)。
+
 ## 接入与验证
 
 - [库接口和工厂协议](src/scoop.ui.wasm/README.md)

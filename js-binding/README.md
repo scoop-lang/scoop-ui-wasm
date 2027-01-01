@@ -4,9 +4,24 @@
 
 把 Scoop 库中的公开方法生成可安装的 ESM 包。普通方法可以直接从 Node 和浏览器调用。返回 `View` 的工厂另行生成 DOM 组件及 React 入口。目标固定为 `wasm32-unknown-wasmgc`，浏览器需要支持 Wasm GC。普通挂载使用标准 canvas，无需开启 HTML in Canvas 实验。
 
+## Scoop registry 依赖
+
+只有导出方法的业务库需要声明标记注解。示例工作区通过带版本的 path 联调。在外部项目的 `Cone.toml` 中可直接使用 registry 坐标。
+
+```toml
+[dependencies]
+"scoop:scoop.js" = "0.1.0"
+```
+
+- [scoop.js](src/scoop.js/README.md) 提供 `@JsExport`，与框架无关。
+- [scoop.js.runtime](src/scoop.js.runtime/README.md) 为可执行入口提供通道、编解码和无窗口服务。链接需要 Emscripten。
+- [scoop.ui.wasm.bridge](src/scoop.ui.wasm.bridge/README.md) 为组件入口提供挂载、编辑确认和事件派发。
+
+三个 Cone 均从 `0.1.0` 开始。当前仓库中的 CLI 仍使用工作树模板和运行库。参阅 [JavaScript 绑定发布方案](../docs/js-binding-release.md) 和 [npm 工具设计](../docs/js-binding-npm.md)，了解后续的独立安装与 Bundle 集成计划。
+
 ## 本地运行 Orbit Press
 
-在仓库根目录进入 `js-binding`。本地验证使用 Node 26、Scoop 和 scoop-lsp 0.2.0-alpha.3、Emscripten 7.0.5。需要为 Scoop 安装 Wasm GC target，并让 `scoop`、`scoop-lsp`、`emcc` 在 PATH 中可用。首次构建还会解析 Cone 依赖。
+在仓库根目录进入 `js-binding`。本地验证使用 Node 26、Scoop 和 scoop-lsp 0.2.0-alpha.4、Emscripten 7.0.5。需要为 Scoop 安装 Wasm GC target，并让 `scoop`、`scoop-lsp`、`emcc` 在 PATH 中可用。首次构建还会解析 Cone 依赖。
 
 ```sh
 cd js-binding
