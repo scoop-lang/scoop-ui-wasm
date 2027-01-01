@@ -1,10 +1,21 @@
 schema = 1
+
 [cone]
 group = "scoop"
 name = "scoop.ui.wasm.bridge"
-kind = "library"
 version = "0.1.0"
+kind = "library"
+description = "在 JavaScript 宿主中挂载 Scoop UI 组件，桥接输入、双向绑定与事件"
+categories = ["ui", "platform"]
+keywords = ["WasmGC", "JavaScript", "canvas", "widgets"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/scoop-lang/scoop-ui-wasm"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-ui-wasm/blob/main/js-binding/src/scoop.ui.wasm.bridge/README.md"
+readme = "README.md"
 supported-targets = ["wasm32-unknown-wasmgc"]
+
 [dependencies]
 "scoop:scoop.js.runtime" = { version = "0.1.0", path = "../scoop.js.runtime" }
 "scoop:scoop.std" = "0.2.0"
@@ -13,3 +24,9 @@ supported-targets = ["wasm32-unknown-wasmgc"]
 "scoop:scoop.window" = "0.2.2"
 "scoop:scoop.ui.style" = "0.2.0"
 "scoop:scoop.ui.style.material" = "0.2.0"
+
+[test-dependencies]
+"scoop:scoop.test" = "0.1.0"
+
+[[test.sources]]
+path = "tests"

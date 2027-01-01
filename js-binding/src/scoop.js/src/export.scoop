@@ -1,5 +1,9 @@
 package scoop.js
 
-/** Selects a public object method for binding generation. */
+/**
+ * Selects a public object method for JavaScript binding generation.
+ * A nonempty name replaces the method name in the generated API.
+ * This marker is read from the library interface and does not create a Wasm export.
+ */
 @Target([AnnotationTarget.Function])
 public annotation class JsExport(val name: String = "")
