@@ -1,7 +1,17 @@
 schema = 1
+
 [cone]
 group = "scoop"
 name = "scoop.js"
 version = "0.1.0"
 kind = "library"
+description = "为 Wasm GC 库的公开方法声明 JavaScript 绑定和导出名称"
+categories = ["base", "platform"]
+keywords = ["WasmGC", "JavaScript", "JsExport", "annotation"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/scoop-lang/scoop-ui-wasm"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-ui-wasm/blob/main/js-binding/src/scoop.js/README.md"
+readme = "README.md"
 supported-targets = ["wasm32-unknown-wasmgc"]

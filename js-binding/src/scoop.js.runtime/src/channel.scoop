@@ -57,12 +57,23 @@ public fun connect(token: String, contract: String): JsonValue {
             }
         if (ok != 1) throw IllegalStateException(Some("bridge startup cancelled"))
     }
-    val data = receive()
-    if (data["contract"]!!.asString() != contract || data["protocol"]!!.asLong() != 1L)
-        throw IllegalArgumentException(Some("bridge version mismatch"))
-    return data["initial"]!!
+    try {
+        return handshake(receive(), contract)
+    } catch (error: Throwable) {
+        @Unsafe {
+            disconnect()
+        }
+        throw error
+    }
 }
 
+internal fun handshake(data: JsonValue, contract: String): JsonValue {
+    if (data["protocol"]?.asLong() != Some(1L) || data["contract"]?.asString() != Some(contract))
+        throw IllegalArgumentException(Some("bridge version mismatch"))
+    return data["initial"] ?: throw IllegalArgumentException(Some("missing bridge initial value"))
+}
+
+/** Deliver a named event without creating a pending request. */
 public fun notify(name: String, data: JsonValue) {
     send(
         jsonObject {
@@ -72,6 +83,7 @@ public fun notify(name: String, data: JsonValue) {
     )
 }
 
+/** Echo the request ID with either a result or the exception message. */
 public fun reply(request: JsonValue, call: () -> JsonValue !{Throw<Throwable>}) {
     val id = request["id"]!!
     val response = try {

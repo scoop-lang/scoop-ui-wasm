@@ -1,0 +1,80 @@
+package scoop.ui.wasm.bridge
+
+import scoop.json.*
+import scoop.test.*
+import scoop.ui.Binding
+
+private fun snapshot(revision: Long, epoch: Long, through: Long, value: Long): JsonValue =
+    jsonObject {
+        add("revision", JsonValue.fromLong(revision))
+        add("epoch", JsonValue.fromLong(epoch))
+        add("through", JsonValue.fromLong(through))
+        add(
+            "inputs",
+            jsonObject {
+                add("x", JsonValue.fromLong(value))
+                add("y", JsonValue.fromLong(value))
+            }
+        )
+    }
+
+private fun WidgetState.number(field: String): Binding<Long> = model<Long>(
+    field,
+    { it.asLong() },
+    { JsonValue.fromLong(it) }
+)
+
+@Test
+private class WidgetTest {
+    @Test
+    fun `acknowledgement only releases the covered drafts for this instance`() {
+        val edits = ArrayList<JsonValue>()
+        val widget = WidgetState(snapshot(1L, 0L, 0L, 0L)) { name, data ->
+            assertEquals("ui.edit", name)
+            edits.add(data)
+        }
+        val x = widget.number("x")
+        val y = widget.number("y")
+        x.value = 1L
+        y.value = 2L
+        x.value = 3L
+        assertEquals("x", edits[2L]["field"]!!.asString())
+        assertEquals(3L, edits[2L]["id"]!!.asLong())
+        assertEquals(3L, edits[2L]["value"]!!.asLong())
+        widget.apply(snapshot(2L, 0L, 2L, 10L))
+        assertEquals(3L, x.value)
+        assertEquals(10L, y.value)
+        widget.apply(snapshot(3L, 0L, 1L, 11L))
+        assertEquals(10L, y.value)
+        widget.apply(snapshot(3L, 0L, 3L, 12L))
+        widget.apply(snapshot(2L, 0L, 3L, 13L))
+        assertEquals(12L, x.value)
+        assertEquals(12L, y.value)
+    }
+
+    @Test
+    fun `rejected resets preserve drafts and older generations cannot acknowledge new edits`() {
+        val messages = ArrayList<JsonValue>()
+        val widget = WidgetState(snapshot(1L, 0L, 0L, 0L)) { _, data -> messages.add(data) }
+        val x = widget.number("x")
+        x.value = 1L
+        widget.apply(snapshot(2L, 1L, 2L, 20L))
+        assertFailsWith<IllegalArgumentException> {
+            widget.apply(Json.parse("{\"revision\":2,\"epoch\":1,\"through\":0,\"inputs\":null}"))
+        }
+        assertEquals(1L, x.value)
+        widget.event("click", JsonValue.nullValue())
+        assertEquals(0L, messages[1L]["epoch"]!!.asLong())
+        widget.apply(snapshot(2L, 1L, 0L, 21L))
+        assertEquals(21L, x.value)
+        x.value = 2L
+        assertEquals(2L, messages[2L]["id"]!!.asLong())
+        assertEquals(1L, messages[2L]["epoch"]!!.asLong())
+        widget.apply(snapshot(3L, 0L, 2L, 22L))
+        widget.apply(snapshot(3L, 1L, 1L, 23L))
+        assertEquals(21L, widget.number("y").value)
+        assertEquals(2L, x.value)
+        widget.apply(snapshot(3L, 1L, 2L, 24L))
+        assertEquals(24L, x.value)
+    }
+}

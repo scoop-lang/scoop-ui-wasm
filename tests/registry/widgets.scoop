@@ -1,0 +1,19 @@
+package bindings.widgets
+
+import demo.widgets.Widgets
+import scoop.json.*
+import scoop.ui.View
+import scoop.ui.wasm.bridge.*
+
+private class Rating(host: WidgetState) : Widget {
+    private val value = host.model<Double>("value", { it.asDouble() }, { JsonValue.fromDouble(it) })
+    public override fun render(data: JsonValue): View = Widgets.rating(value)
+}
+
+fun main(args: Array<String>): Int = try {
+    mountWidget(args[0L], "registry-v1") { _, host -> Rating(host) }
+    0
+} catch (error: Throwable) {
+    error.printStackTrace()
+    1
+}

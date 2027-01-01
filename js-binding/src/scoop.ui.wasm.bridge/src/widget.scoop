@@ -14,13 +14,17 @@ public interface Widget {
 private class Draft(val field: String, val id: Long, val value: JsonValue)
 
 /** Shared model semantics for all frameworks. One instance per mounted root. */
-public class WidgetState internal constructor(initial: JsonValue) {
+public class WidgetState internal constructor(
+    initial: JsonValue,
+    private val emit: (String, JsonValue) -> Unit !{Throw<Throwable>}
+) {
     private val confirmed = state(initial["inputs"]!!)
     private val drafts = ArrayList<Draft>()
     private var revision = initial["revision"]!!.asLong()
     private var epoch = initial["epoch"]!!.asLong()
     private var through = 0L
     private var serial = 0L
+    private var epochStart = 0L
     internal val inputs: JsonValue get() = confirmed.value
 
     private fun read(field: String): JsonValue {
@@ -42,7 +46,7 @@ public class WidgetState internal constructor(initial: JsonValue) {
         drafts.add(Draft(field, serial, value))
         // A Slider reads back its expected drag position before any JS can run.
         confirmed.value = inputs
-        notify(
+        emit(
             "ui.edit",
             jsonObject {
                 add("field", JsonValue.fromString(field))
@@ -53,14 +57,16 @@ public class WidgetState internal constructor(initial: JsonValue) {
         )
     }
 
+    /** A local edit remains visible until the host confirms it or resets this generation. */
     public fun <T> model(
         field: String,
         decode: (JsonValue) -> T !{Throw<Throwable>},
         encode: (T) -> JsonValue !{Throw<Throwable>}
     ): Binding<T> = binding({ decode(read(field)) }, { next -> edit(field, encode(next)) })
 
+    /** Send a callback with the current generation so stale events can be discarded. */
     public fun event(name: String, arguments: JsonValue) {
-        notify(
+        emit(
             "ui.event",
             jsonObject {
                 add("name", JsonValue.fromString(name))
@@ -76,12 +82,22 @@ public class WidgetState internal constructor(initial: JsonValue) {
         val generation = data["epoch"]!!.asLong()
         val snapshot = data["inputs"]!!
         if (next <= revision || generation < epoch) return
+        // Validate the entire commit before a reset can discard any pending edits.
+        // Edit IDs increase across resets. Zero means no edit in this epoch was confirmed.
+        if (generation > epoch) {
+            if (acknowledged != 0L) return
+        } else {
+            if (acknowledged < through || acknowledged > serial) return
+            if (acknowledged != 0L && acknowledged <= epochStart) return
+        }
+        if (snapshot.kind != JsonValueKind.Object)
+            throw IllegalArgumentException(Some("invalid widget inputs"))
+        confirmed.checkMutation()
         if (generation > epoch) {
             drafts.clear()
             epoch = generation
-            through = 0L
+            epochStart = serial
         }
-        if (acknowledged < through || acknowledged > serial) return
         through = acknowledged
         revision = next
         var i = drafts.size
@@ -132,7 +148,7 @@ public fun mountWidget(
     create: (String, WidgetState) -> Widget !{Throw<Throwable>}
 ) {
     val init = connect(token, contract)
-    val current = WidgetState(init)
+    val current = WidgetState(init, ::notify)
     val name = init["name"]!!.asString()
     val widget = create(name, current)
     handle(Context(ThemeSource(materialTheme()))) {

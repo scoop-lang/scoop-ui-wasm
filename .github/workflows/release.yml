@@ -2,7 +2,11 @@ name: Release
 
 on:
   push:
-    tags: ['scoop/scoop.ui.wasm/v*']
+    tags:
+      - 'scoop/scoop.ui.wasm/v*'
+      - 'scoop/scoop.js/v*'
+      - 'scoop/scoop.js.runtime/v*'
+      - 'scoop/scoop.ui.wasm.bridge/v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -25,70 +29,12 @@ jobs:
   ci:
     if: github.event.deleted != true
     uses: ./.github/workflows/ci.yml
-
-  candidate:
-    needs: ci
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: project
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: scoop-lang/scoop-base-cones
-          ref: ${{ env.TOOLS_REF }}
-          path: tools
-          sparse-checkout: |
-            scripts/registry
-            .github/actions/install-scoop
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: scoop-lang/scoop
-          ref: v${{ needs.ci.outputs.scoop-version }}
-          path: compiler
-          sparse-checkout: |
-            compiler/target-data
-            tooling/registry
-          persist-credentials: false
-      - uses: ./tools/.github/actions/install-scoop
-        with:
-          version: ${{ needs.ci.outputs.scoop-version }}
-          target: wasm32-unknown-wasmgc
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - name: Match the release tag and target to the manifest
-        id: select
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          [[ "$TAG" == scoop/scoop.ui.wasm/v* ]]
-          python3 tools/scripts/registry/release.py plan project compiler "$TAG"
-      - name: Build and inspect the registry candidate
-        env:
-          CONE_PLAN: ${{ steps.select.outputs.plan }}
-        run: |
-          jq -e '.targets == ["wasm32-unknown-wasmgc"] and .matrix.include == []' <<<"$CONE_PLAN"
-          python3 -m pip install 'tomli-w>=1.2,<2' 'boto3>=1.38,<2' 'moto[s3]>=5.1,<6'
-          python3 tools/scripts/registry/release.py package project native candidate
-          jq -e '.versions | length == 1 and .[0]["supported-targets"] == ["wasm32-unknown-wasmgc"]' \
-            candidate/packages/scoop/scoop.ui.wasm.json
-          jq -e '.metadata | .repository and .readme and (.authors | length > 0)' \
-            candidate/metadata/scoop/scoop.ui.wasm/*.json
-          python3 tools/scripts/registry/test_publication.py compiler/tooling/registry candidate
-      - uses: actions/upload-artifact@v7
-        with:
-          name: registry-candidate
-          path: candidate/
-          if-no-files-found: error
-          compression-level: 0
+    with:
+      release-tag: ${{ inputs.tag || github.ref_name }}
 
   publish:
-    needs: [ci, candidate]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/scoop/scoop.ui.wasm/v')
+    needs: ci
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

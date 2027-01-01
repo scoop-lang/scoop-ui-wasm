@@ -1,0 +1,45 @@
+package scoop.js.runtime
+
+import scoop.json.*
+import scoop.test.*
+
+@Test
+private class RuntimeTest {
+    @Test
+    fun `handshake verifies the protocol and contract before dispatch`() {
+        val valid = Json.parse("{\"protocol\":1,\"contract\":\"demo\",\"initial\":null}")
+        assertTrue(handshake(valid, "demo").kind == JsonValueKind.Null)
+        assertFailsWith<IllegalArgumentException> { handshake(valid, "other") }
+        assertFailsWith<IllegalArgumentException> {
+            handshake(Json.parse("{\"protocol\":2,\"contract\":\"demo\",\"initial\":null}"), "demo")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            handshake(Json.parse("{\"protocol\":1,\"contract\":\"demo\"}"), "demo")
+        }
+    }
+
+    @Test
+    fun `Int rejects truncation on both sides of the signed range`() {
+        assertEquals(Int.MIN_VALUE, intValue(Json.parse("-2147483648")))
+        assertEquals(Int.MAX_VALUE, intValue(Json.parse("2147483647")))
+        assertFailsWith<IllegalArgumentException> { intValue(Json.parse("-2147483649")) }
+        assertFailsWith<IllegalArgumentException> { intValue(Json.parse("2147483648")) }
+    }
+
+    @Test
+    fun `null and empty values remain distinct inside arrays`() {
+        val values = readArray<String?>(Json.parse("[null,\"\",\"你好\"]")) { item ->
+            readOptional<String>(item) { it.asString() }
+        }
+        assertEquals<Option<String>>(None, values[0L])
+        assertEquals(Some(""), values[1L])
+        assertEquals(Some("你好"), values[2L])
+        val encoded = writeArray<String?>(values) { item ->
+            writeOptional<String>(item) { JsonValue.fromString(it) }
+        }
+        assertTrue(encoded[0L].kind == JsonValueKind.Null)
+        assertEquals("", encoded[1L].asString())
+        assertEquals("你好", encoded[2L].asString())
+        assertEquals(0L, readArray<Int>(Json.parse("[]"), ::intValue).size)
+    }
+}
