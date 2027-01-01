@@ -13,3 +13,15 @@ EM_JS(void, save_png, (const uint8_t *ptr, int count, int preset), {
 void studio_download(const uint8_t *bytes, int count, int preset) {
   save_png(bytes, count, preset);
 }
+
+// React prepares a full-resolution copy before asking Scoop to print.
+EM_JS(void, copy_ticket, (uint8_t *ptr, int count), {
+  const canvas = document.querySelector("canvas");
+  const data = canvas.posterLabPixels;
+  if (!data || data.length !== count) throw Error("Missing ticket pixels");
+  HEAPU8.set(data, ptr);
+  delete canvas.posterLabPixels;
+});
+void studio_copy_ticket(uint8_t *ptr, int count) {
+  copy_ticket(ptr, count);
+}

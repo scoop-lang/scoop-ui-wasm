@@ -4,7 +4,7 @@
 
 `htmlView` 把真实的 HTML 子树放进 Scoop UI 的 Skia 场景。它返回普通的 `View`，可以放进行列布局、滚动容器、虚拟列表和弹层。文本选择、表单编辑、按钮和辅助功能仍使用浏览器的 DOM。
 
-**[在线体验 Poster Lab · Scoop UI × React](https://scoop-lang.github.io/scoop-ui-wasm/)**　拖动海报上的太阳，观察 React 滑块实时变化，再用滑块反向控制画布。
+**[在线体验 Poster Lab · Scoop UI × React](https://scoop-lang.github.io/scoop-ui-wasm/)**　在海报里的 React 登机牌上拖动飞机、改姓名、点爱心，或试试「遮挡演示」。
 
 只支持 `wasm32-unknown-wasmgc`。需要支持 [HTML in Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) 和相应 GPU 上传接口的浏览器。运行时逐项检测能力，缺少接口或选用 Raster 时显示调用方提供的 Scoop 视图。
 
@@ -27,7 +27,7 @@ HTML 编辑器使用浏览器字体。示例的 Scoop 标签仅内置 Roboto。�
 
 [在线打开 Poster Lab](https://scoop-lang.github.io/scoop-ui-wasm/) · [示例源码和操作说明](examples/react-studio/README.md)
 
-Scoop UI 绘制海报并处理拖动，两个 React 根组件通过 `htmlView` 显示工具栏和属性面板。打开「联动记录」后拖动太阳，可以看到传给 React 的坐标。
+Scoop UI 绘制景物和邮戳，并将 React 登机牌放进海报的滚动视口。试试让邮戳盖住票面的爱心、把票根移到画框边缘，或放大海报后滚动。工具栏和属性面板也由 `htmlView` 承载。
 
 ```sh
 scripts/build-react-studio.sh

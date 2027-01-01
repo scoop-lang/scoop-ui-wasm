@@ -9,12 +9,15 @@ import scoop.window.accessibility.*
 internal class Workspace(
     val poster: Poster,
     val paper: Image,
+    val camera: Camera,
     val choose: (Int) -> Unit !{Throw<Throwable>},
     val move: (Double, Double) -> Unit !{Throw<Throwable>},
+    val moveTicket: (Double, Double) -> Unit !{Throw<Throwable>},
+    val flip: () -> Unit !{Throw<Throwable>},
     val finish: () -> Unit !{Throw<Throwable>}
 )
 
-internal class Placement(val rail: Rect, val stage: Rect, val art: Rect, val wide: Boolean) {
+internal class Placement(val rail: Rect, val stage: Rect, val hints: Boolean, val wide: Boolean) {
     fun thumbnail(i: Int): Rect {
         if (!wide) {
             val section = rail.width / 3.0
@@ -98,40 +101,6 @@ internal class WorkspaceView(private val props: Props<Workspace>, scope: Compone
                     target.snapshot()
                 }
         }
-    private val sky = scope.createArea()
-    private var sheet = Rect(0.0, 0.0, 1.0, 1.0)
-    private var anchor = Point(0.0, 0.0)
-
-    public override fun onMount() {
-        // Claim on press so vertical and diagonal drags work too.
-        scope
-            .drag(sky, DragOptions(DragAxis.Horizontal, threshold = 0.0)) { event ->
-                when (event) {
-                    case Started(val sample) -> {
-                        val model = props.value.poster
-                        val x = (sample.position.x - sheet.x) * 100.0 / sheet.width
-                        val y = (sample.position.y - sheet.y) * 100.0 / sheet.height
-                        val near = hypot(x - model.x, (y - model.y) * 4.0 / 3.0) < model.radius
-                        anchor = if (near) Point(model.x - x, model.y - y) else Point(0.0, 0.0)
-                        if (!near) move(sample.position)
-                    }
-
-                    case Moved(val sample) -> move(sample.position)
-                    case Ended(_) -> props.value.finish()
-                    case Cancelled(_, _) -> props.value.finish()
-                }
-            }
-    }
-
-    private fun move(p: Point) {
-        props
-            .value
-            .move(
-                round((p.x - sheet.x) * 100.0 / sheet.width + anchor.x).toDouble(),
-                round((p.y - sheet.y) * 100.0 / sheet.height + anchor.y).toDouble()
-            )
-    }
-
     public override fun update(): UiInvalidation = UiInvalidation.Layout
 
     public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
@@ -156,31 +125,21 @@ internal class WorkspaceView(private val props: Props<Workspace>, scope: Compone
             left, top, if (mobile) w else w - left - right,
             max(1.0, if (mobile) h - top - lower else h - top)
         )
-        val margin = if (mobile) 38.0 else 104.0
-        val width = max(1.0, min(stage.width - 36.0, (stage.height - margin) * 0.75))
-        val art = Rect(
-            stage.x + (stage.width - width) / 2.0, stage.y +
-                (stage.height - width * 4.0 / 3.0) /
-                2.0,
-            width, width * 4.0 / 3.0
-        )
         context.measureChild(0L, Constraints.tight(Size(w, bar)))
         context.placeChild(0L, Point(0.0, 0.0))
         context.measureChild(1L, Constraints.tight(Size(right, lower)))
         context.placeChild(1L, Point(w - right, h - lower))
-        return LayoutResult(LayoutMetrics(size), Placement(rail, stage, art, wide))
+        val inset = if (mobile) 0.0 else 36.0
+        context
+            .measureChild(
+                2L,
+                Constraints.tight(Size(stage.width, max(1.0, stage.height - inset * 2.0)))
+            )
+        context.placeChild(2L, Point(stage.x, stage.y + inset))
+        return LayoutResult(LayoutMetrics(size), Placement(rail, stage, !mobile, wide))
     }
 
     public override fun scene(context: SceneContext, layout: Placement) {
-        sheet = layout.art
-        context
-            .place(
-                sky,
-                Rect(
-                    sheet.x + sheet.width * 0.04, sheet.y + sheet.width * 0.04,
-                    sheet.width * 0.92, sheet.height * 0.46
-                )
-            )
         for (i in 0L..2L) {
             val box = layout.thumbnail(i.toInt())
             val hit = if (!layout.wide)
@@ -197,12 +156,23 @@ internal class WorkspaceView(private val props: Props<Workspace>, scope: Compone
                 stage(canvas, layout)
                 gallery(canvas, layout)
             }
-        context.children()
+        // The scrollable canvas stays behind the stationary controls.
+        context.children([2L, 0L, 1L])
+    }
+
+    private fun hint(): String {
+        val model = props.value.poster
+        val ticket = model.ticket
+        if (ticket.aligned(model.scene))
+            return if (ticket.front) "再点同一个位置，试试 React 的爱心按钮" else "爱心藏在邮戳下，点击海报里的圆形邮戳"
+        if (!ticket.visible) return "拖动画面中的太阳，实时调整位置"
+        if (props.value.camera.zoom > 100.0) return "滚轮浏览海报   ·   拖动小飞机   ·   点击姓名编辑"
+        if (ticket.seal) return "拖动飞机或太阳   ·   点击姓名编辑   ·   点击邮戳切换前后"
+        return "拖动飞机或太阳   ·   点击姓名编辑"
     }
 
     private fun stage(c: Canvas, placement: Placement) {
         val field = placement.stage
-        val art = placement.art
         c
             .withState { bg ->
                 bg.clipRect(field)
@@ -215,38 +185,17 @@ internal class WorkspaceView(private val props: Props<Workspace>, scope: Compone
                     }
                     x += 200.0
                 }
-                for (i in 1..18) {
-                    val d = i.toDouble()
-                    bg
-                        .drawRoundRect(
-                            Rect(
-                                art.x - d,
-                                art.y + 5.0 - d * 0.7,
-                                art.width + d * 2.0,
-                                art.height + 1.6 * d
-                            ),
-                            d, d, Paint(rgb(0x1A2848).withAlpha(0.017 - d * 0.0008))
-                        )
-                }
-                bg
-                    .withState { print ->
-                        print.translate(art.x, art.y)
-                        print.scale(art.width / 600.0, art.width / 600.0)
-                        drawPoster(print, props.value.poster, scope.defaultFonts, props.value.paper)
-                    }
-                if (art.y - field.y >= 46.0) {
+                if (placement.hints) {
                     val mid = field.x + field.width / 2.0
                     val faint = rgb(0x626F85)
                     type(
                         bg, scope.defaultFonts, "Scoop UI   /   1200 × 1600 px", field.x + 22.0,
-                        field.y + 25.0,
+                        field.y + 19.0,
                         12.0, faint
                     )
                     type(
-                        bg, scope.defaultFonts, "拖动画面中的太阳，实时调整位置", mid, field.y +
-                            field.height -
-                            25.0,
-                        12.0, faint, align = 0.5
+                        bg, scope.defaultFonts, hint(), mid, field.y + field.height - 18.0,
+                        12.0, faint, align = 0.5, maxWidth = field.width - 32.0
                     )
                 }
                 Unit

@@ -3,7 +3,7 @@ package scoop.examples.studio
 import scoop.graphics.*
 import scoop.math.*
 
-internal fun Plate.sahara(model: Poster) {
+internal fun Plate.sahara() {
     // A distant escarpment, then the illuminated ridges of the dunes.
     polygon(
         p.far,
@@ -149,53 +149,52 @@ internal fun Plate.sahara(model: Poster) {
         lineTo(Point(619.0, 656.0))
         lineTo(Point(0.0, 656.0))
     }
-    if (model.foreground) {
-        palm(126.0, 539.0, 1.0, 1.0)
-        palm(192.0, 560.0, 0.64, -1.0)
-        palm(86.0, 539.0, 0.46, 1.0)
-    }
 }
 
-private fun Plate.palm(x: Double, y: Double, size: Double, side: Double) {
-    c.save()
-    try {
-        c.translate(x, y)
-        c.scale(size * side, size)
-        shape(p.ink) {
-            moveTo(Point(-13.0, 0.0))
-            quadraticTo(Point(-34.0, -92.0), Point(-2.0, -250.0))
-            lineTo(Point(9.0, -250.0))
-            quadraticTo(Point(-14.0, -91.0), Point(12.0, 0.0))
-        }
-        c.translate(1.0, -246.0)
-        for (direction in [-1.0, 1.0]) {
-            c.scale(direction, 1.0)
-            for (i in 0..5) {
-                c.save()
-                try {
-                    c.rotate(i.toDouble() * 0.45 - 1.46 + noise() * 0.28)
-                    frond(70.0 + noise() * 34.0)
-                } finally {
-                    c.restore()
-                }
+internal fun Plate.palms() {
+    palmOutline().use { palms -> c.drawPath(palms, Paint(p.ink)) }
+}
+
+// Compose the art and hit mask from the same leaf contours.
+internal fun palmOutline(): Path = path {
+    palm(126.0, 539.0, 1.0, 1.0)
+    palm(192.0, 560.0, 0.64, -1.0)
+    palm(86.0, 539.0, 0.46, 1.0)
+}
+
+private fun PathBuilder.palm(x: Double, y: Double, size: Double, side: Double) {
+    val trunk = Transform.scale(size * side, size).then(Transform.translation(x, y))
+    moveTo(trunk.map(Point(-13.0, 0.0)))
+    quadraticTo(trunk.map(Point(-34.0, -92.0)), trunk.map(Point(-2.0, -250.0)))
+    lineTo(trunk.map(Point(9.0, -250.0)))
+    quadraticTo(trunk.map(Point(-14.0, -91.0)), trunk.map(Point(12.0, 0.0)))
+    closeContour()
+    val top = Transform.translation(1.0, -246.0).then(trunk)
+    for (direction in [-1.0, 1.0]) {
+        for (i in 0..5) {
+            val k = i.toDouble()
+            val angle = k * 0.45 - 1.32 + sin(x + k * 3.0 + direction) * 0.13
+            val length = 87.0 + cos(x * 0.5 + k * 2.0 - direction) * 16.0
+            val leaf = Transform.rotation(angle).then(Transform.scale(direction, 1.0)).then(top)
+            moveTo(leaf.map(Point(0.0, 0.0)))
+            val control = leaf.map(Point(length * 0.52, -34.0))
+            val tip = leaf.map(Point(length, 16.0))
+            if (direction > 0.0) quadraticTo(control, tip)
+            for (j in 1..11) {
+                val step = j.toDouble() / 12.0
+                val t = if (direction > 0.0) 1.0 - step else step
+                val u = t * length
+                val v = 75.0 * t * t - 59.0 * t
+                val a = leaf.map(Point(u, v + 4.0))
+                val b = leaf.map(Point(u - 2.0, v + 5.0 + sin(t * 3.14) * 18.0))
+                lineTo(if (direction > 0.0) a else b)
+                lineTo(if (direction > 0.0) b else a)
             }
-            c.scale(direction, 1.0)
-        }
-    } finally {
-        c.restore()
-    }
-}
-
-private fun Plate.frond(length: Double) {
-    shape(p.ink) {
-        moveTo(Point(0.0, 0.0))
-        quadraticTo(Point(length * 0.52, -34.0), Point(length, 16.0))
-        for (i in 1..11) {
-            val t = 1.0 - i.toDouble() / 12.0
-            val x = t * length
-            val y = 75.0 * t * t - 59.0 * t
-            lineTo(Point(x, y + 4.0))
-            lineTo(Point(x - 2.0, y + 5.0 + sin(t * 3.14) * 18.0))
+            if (direction < 0.0) {
+                lineTo(tip)
+                quadraticTo(control, leaf.map(Point(0.0, 0.0)))
+            }
+            closeContour()
         }
     }
 }

@@ -3,7 +3,7 @@ package scoop.examples.studio
 import scoop.graphics.*
 import scoop.math.*
 
-internal fun Plate.alps(model: Poster) {
+internal fun Plate.alps() {
     // Folded rock faces in three planes, with a pass below the sun.
     polygon(
         p.far,
@@ -291,7 +291,6 @@ internal fun Plate.alps(model: Poster) {
     cedar(423.0, 478.0, 90.0, p.deep)
     cedar(445.0, 482.0, 60.0, p.deep)
     cedar(310.0, 490.0, 44.0, p.deep)
-    if (model.foreground) chalet()
 
     ridge(p.ink, 39.0) { x -> 432.0 + x * 0.94 + cos(x * 0.04) * 8.0 }
     ridge(p.ink, 20.0) { x -> 503.0 + (600.0 - x) * 0.63 + cos(x * 0.05) * 7.0 }
@@ -321,7 +320,7 @@ private fun Plate.ridge(ink: Color, size: Double, profile: (Double) -> Double) {
     }
 }
 
-private fun Plate.chalet() {
+internal fun Plate.chalet() {
     polygon(p.deep, [364, 480, 408, 485, 480, 491, 361, 499])
     polygon(p.ink, [322, 461, 382, 456, 409, 462, 409, 490, 367, 497, 322, 493])
     polygon(p.paper, [322, 461, 344, 433, 367, 459, 367, 497, 322, 493])

@@ -1,0 +1,241 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.math.*
+import scoop.ui.*
+import scoop.surface.*
+
+/** Owns the entire scene between the two sidebars, including the HTML ticket. */
+internal class PosterStage(private val props: Props<Workspace>, scope: ComponentScope) :
+    Element<Size>(scope) {
+    private val scroll = ScrollState()
+    private val viewport = scope.scrollViewport(scroll)
+    private val area = scope.createArea()
+    private val sky = scope.createArea(parent = Some(area))
+    private val grip = scope.createArea(parent = Some(area))
+    // Leave the middle of the route open to the React flight control.
+    // This matches the 60-unit airport labels and 16-unit padding in boarding.css.
+    private val gripHit = scope
+        .resource {
+            path {
+                addRect(Rect(0.0, 0.0, 204.0, 43.0))
+                addRect(Rect(0.0, 43.0, 76.0, 49.0))
+                addRect(Rect(170.0, 43.0, 76.0, 49.0))
+                addRect(Rect(246.0, 0.0, 74.0, 146.0))
+            }
+        }
+    private val seal = scope.createArea(parent = Some(area))
+    private val subject = scope.createArea(parent = Some(area))
+    private val outlines = Array<Path>(3L) { i -> scope.resource { sceneryOutline(i.toInt()) } }
+    private val sealHit = scope.resource { path { addOval(Rect(-50.0, -50.0, 100.0, 100.0)) } }
+    private var anchor = Point(0.0, 0.0)
+    private var start = Ticket()
+
+    public override fun onMount() {
+        scope.routeChildren(area)
+        scope.scrollPan(area, viewport)
+        area.scope.defaultAction = { ctx, event ->
+            when (event) {
+                case Pointer(InputPointerEvent.Wheel(_, _, val phase, val momentum)) ->
+                    viewport
+                        .consumeScroll(
+                            ctx,
+                            40.0,
+                            ScrollAxes.Both,
+                            ScrollChain.Contain,
+                            phase,
+                            momentum
+                        )
+                else -> {}
+            }
+        }
+        scope.press(seal) { props.value.flip() }
+        scope
+            .drag(grip, DragOptions(DragAxis.Horizontal, threshold = 0.0)) { event ->
+                when (event) {
+                    case Started(_) -> start = props.value.poster.ticket
+
+                    case Moved(val sample) -> {
+                        // Both positions use the current local axes, even after the child moved.
+                        val dx = sample.position.x - sample.start.x
+                        val dy = sample.position.y - sample.start.y
+                        val m = start.matrix()
+                        props
+                            .value
+                            .moveTicket(
+                                round((start.left + (dx * m.a + dy * m.c) / 6.0) * 10.0)
+                                    .toDouble() /
+                                    10.0,
+                                round((start.top + (dx * m.b + dy * m.d) / 8.0) * 10.0).toDouble() /
+                                    10.0
+                            )
+                    }
+
+                    case Ended(_) -> props.value.finish()
+                    case Cancelled(_, _) -> props.value.finish()
+                }
+            }
+        scope
+            .drag(sky, DragOptions(DragAxis.Horizontal, threshold = 0.0)) { event ->
+                when (event) {
+                    case Started(val sample) -> {
+                        val model = props.value.poster
+                        val dx = model.x * 6.0 - sample.position.x
+                        val dy = model.y * 8.0 - sample.position.y
+                        val near = hypot(dx, dy) < model.radius * 6.0
+                        anchor = if (near) Point(dx, dy) else Point(0.0, 0.0)
+                        if (!near) moveSun(sample.position)
+                    }
+
+                    case Moved(val sample) -> moveSun(sample.position)
+                    case Ended(_) -> props.value.finish()
+                    case Cancelled(_, _) -> props.value.finish()
+                }
+            }
+    }
+
+    private fun moveSun(p: Point) {
+        props
+            .value
+            .move(
+                round((p.x + anchor.x) / 6.0).toDouble(),
+                round((p.y + anchor.y) / 8.0).toDouble()
+            )
+    }
+
+    public override fun update(): UiInvalidation = UiInvalidation.Scene
+
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Size
+    > {
+        val size = constraints
+            .constrain(Size(constraints.maxWidth ?: 600.0, constraints.maxHeight ?: 800.0))
+        // Two samples per design unit keep the pass sharp when magnified.
+        context.measureChild(0L, Constraints.tight(Size(640.0, 292.0)))
+        context.placeChild(0L, Point(0.0, 0.0))
+        return LayoutResult(LayoutMetrics(size), size)
+    }
+
+    public override fun scene(context: SceneContext, size: Size) {
+        val camera = props.value.camera
+        val tilt = radians(camera.tilt)
+        val k = max(0.01, min((size.width - 36.0) / 600.0, (size.height - 32.0) / 800.0)) *
+            camera.zoom /
+            100.0
+        val w = (600.0 * abs(cos(tilt)) + 800.0 * abs(sin(tilt))) * k
+        val h = (800.0 * abs(cos(tilt)) + 600.0 * abs(sin(tilt))) * k
+        val extent = Size(max(size.width, w + 32.0), max(size.height, h + 32.0))
+        val previous = scroll.snapshot
+        val adjustment = if (previous.content != extent || previous.viewport != size)
+            Some(
+                ScrollAdjustment(
+                    scroll.requestRevision,
+                    Point((extent.width - size.width) / 2.0, (extent.height - size.height) / 2.0)
+                )
+            )
+        else
+            None
+        val layout = viewport.layout(size, extent, adjustment)
+        context.place(area, Rect(0.0, 0.0, size.width, size.height))
+        viewport
+            .present(
+                context,
+                layout,
+                Some { page ->
+                    page.translate(extent.width / 2.0, extent.height / 2.0)
+                    page.rotate(tilt)
+                    page.scale(k, k)
+                    page.translate(-300.0, -400.0)
+                    compose(page)
+                }
+            )
+        val snapshot = layout.snapshot
+        if (snapshot.maximum.y > 0.0 || snapshot.maximum.x > 0.0)
+            context
+                .draw { paint ->
+                    val bar = Paint(rgb(0x7C8AA2).withAlpha(0.60))
+                    if (snapshot.maximum.y > 0.0) {
+                        val ratio = (size.height - 16.0) / extent.height
+                        paint
+                            .canvas
+                            .drawRoundRect(
+                                Rect(
+                                    size.width - 9.0, 8.0 + snapshot.offset.y * ratio, 4.0,
+                                    ratio * size.height
+                                ),
+                                2.0,
+                                2.0,
+                                bar
+                            )
+                    }
+                    if (snapshot.maximum.x > 0.0) {
+                        val ratio = (size.width - 16.0) / extent.width
+                        paint
+                            .canvas
+                            .drawRoundRect(
+                                Rect(
+                                    8.0 + snapshot.offset.x * ratio, size.height - 9.0,
+                                    ratio * size.width, 4.0
+                                ),
+                                2.0,
+                                2.0,
+                                bar
+                            )
+                    }
+                    Unit
+                }
+    }
+
+    private fun compose(page: SceneContext) {
+        val input = props.value
+        val model = input.poster
+        val ticket = model.ticket
+        page
+            .draw { paint ->
+                for (i in 1..18) {
+                    val d = i.toDouble()
+                    paint
+                        .canvas
+                        .drawRoundRect(
+                            Rect(-d, 5.0 - d * 0.7, 600.0 + d * 2.0, 800.0 + 1.6 * d),
+                            d, d, Paint(rgb(0x1A2848).withAlpha(0.017 - d * 0.0008))
+                        )
+                }
+                drawBase(paint.canvas, model, scope.defaultFonts)
+            }
+        page
+            .withState { frame ->
+                frame.clipRect(windowRect())
+                frame.place(sky, Rect(22.0, 22.0, 556.0, 378.0))
+                if (ticket.front) details(frame, model)
+                frame
+                    .withState { card ->
+                        if (!ticket.visible) card.clipRect(Rect(0.0, 0.0, 0.0, 0.0))
+                        card.concat(ticket.matrix())
+                        if (ticket.visible) card.draw { paint -> ticketShadow(paint.canvas) }
+                        card
+                            .withState { html ->
+                                html.scale(0.5, 0.5)
+                                html.children()
+                            }
+                        if (ticket.visible) card.place(grip, gripHit)
+                        Unit
+                    }
+                if (!ticket.front) details(frame, model)
+                Unit
+            }
+        if (model.grain) page.draw { paint -> grain(paint.canvas, input.paper) }
+    }
+
+    private fun details(frame: SceneContext, model: Poster) {
+        frame.draw { paint -> drawDetails(paint.canvas, model, scope.defaultFonts) }
+        if (model.foreground) frame.place(subject, outlines[model.scene.toLong()])
+        if (model.ticket.visible && model.ticket.seal)
+            frame
+                .withState { stamp ->
+                    val center = sealCenter(model.scene)
+                    stamp.translate(center.x, center.y)
+                    stamp.place(seal, sealHit)
+                }
+    }
+}
