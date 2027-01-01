@@ -201,14 +201,10 @@ const canvas = document.querySelector("canvas");
 const boot = document.querySelector("#boot");
 canvas.scoopHtmlViews = { toolbar:mount(Toolbar), inspector:mount(Inspector), ticket:mount(BoardingPass) };
 try {
-  if (!canvas.captureElementImage || !canvas.updateElementGeometry) throw Error("请在支持 HTML in Canvas 的新版 Chrome 中打开。");
   const {default:run} = await import("./studio.web/app.mjs");
   const renderer = new URLSearchParams(location.search).get("renderer") || "auto";
   const app = await run({canvas,renderer,write(fd,bytes) { (fd===1?console.log:console.error)(new TextDecoder().decode(bytes)); }});
-  if (!app?.close || app.renderer==="raster") {
-    app?.close?.();
-    throw Error("请开启 Chrome 图形加速，并使用 WebGL 2 或 WebGPU。");
-  }
+  if (!app?.close) throw Error("海报编辑器启动失败");
   window.app = app;
   window.addEventListener("pagehide",e=>{if (!e.persisted) app.close();});
   boot.hidden = true;

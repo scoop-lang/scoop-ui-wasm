@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
-import { siteServer } from "./site.mjs";
+import { siteServer, launchBrowser, openExample, presented, wheelDriver } from "./site.mjs";
 
 const server = siteServer("target/react-studio");
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH || undefined,
-  args: process.env.CI ? ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] : []
-});
+const {browser, cdp} = await launchBrowser();
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const url = "http://127.0.0.1:" + server.address().port;
 const modifier = process.platform === "darwin" ? "Meta" : "Control";
@@ -58,9 +54,9 @@ async function test(renderer, scale) {
       !i || (reverse ? v <= values[i-1] : v >= values[i-1])), label + " jumped: " + values);
   };
   try {
-    await page.goto(url + "/?renderer=" + renderer);
-    await page.waitForFunction(() => window.app && document.querySelectorAll("canvas [data-scoop-html]:not([inert])").length === 3);
-    assert.equal(await page.evaluate(() => app.renderer), renderer);
+    const wheel = await wheelDriver(page);
+    const checkPolyfill = await openExample(page,url,renderer);
+    await page.waitForFunction(() => document.querySelectorAll("[data-scoop-html]:not([inert])").length === 3);
     assert.equal(await page.locator("canvas").count(), 1);
     await page.getByText("设计参数", {exact:true}).click();
     await waitValue("主标题", "SANTORINI");
@@ -132,7 +128,7 @@ async function test(renderer, scale) {
     const aircraft = page.locator(".aircraft");
     const beforeScroll = await center(aircraft);
     await page.mouse.move(615,359);
-    await page.mouse.wheel(0,88 * scale);
+    await wheel(88);
     await page.waitForFunction(y => {
       const r = document.querySelector(".aircraft").getBoundingClientRect();
       return r.y + r.height / 2 < y - 80;
@@ -146,18 +142,20 @@ async function test(renderer, scale) {
 
     // A nearly vertical gesture must still move this horizontal range. Cancelling
     // the touch discards the React preview without editing Scoop's history.
-    const session = await page.context().newCDPSession(page);
-    const touch = (type, point) => session.send("Input.dispatchTouchEvent",
-      {type, touchPoints:point ? [{...point, id:1}] : []});
-    await touch("touchStart", start);
-    await touch("touchMove", {x,y});
-    await page.waitForFunction(({x,y}) => {
-      const r = document.querySelector(".aircraft").getBoundingClientRect();
-      return Math.hypot(r.x + r.width/2 - x, r.y + r.height/2 - y) < 2;
-    }, {x,y});
-    await touch("touchCancel");
-    await waitValue("飞机位置",50);
-    await session.detach();
+    if (cdp) {
+      const session = await page.context().newCDPSession(page);
+      const touch = (type, point) => session.send("Input.dispatchTouchEvent",
+        {type, touchPoints:point ? [{...point, id:1}] : []});
+      await touch("touchStart", start);
+      await touch("touchMove", {x,y});
+      await page.waitForFunction(({x,y}) => {
+        const r = document.querySelector(".aircraft").getBoundingClientRect();
+        return Math.hypot(r.x + r.width/2 - x, r.y + r.height/2 - y) < 2;
+      }, {x,y});
+      await touch("touchCancel");
+      await waitValue("飞机位置",50);
+      await session.detach();
+    }
 
     await page.mouse.move(start.x,start.y);
     await page.mouse.down();
@@ -212,10 +210,10 @@ async function test(renderer, scale) {
     await page.waitForFunction(w => document.querySelector(".passenger input")
       .getBoundingClientRect().width > w*1.9,origin.width);
     await page.mouse.move(570,717);
-    await page.mouse.wheel(0,-810);
+    await wheel(-810);
     await page.waitForFunction(() => document.querySelector("[data-scoop-html=ticket]").inert);
     await page.mouse.move(550,431);
-    await page.mouse.wheel(0,810);
+    await wheel(810);
     await page.waitForFunction(() => !document.querySelector("[data-scoop-html=ticket]").inert);
     await control("倾斜").click({position:{x:120,y:13}});
     await page.waitForFunction(() => Number(document.querySelector('[aria-label=倾斜]').value)>0);
@@ -269,11 +267,13 @@ async function test(renderer, scale) {
     await waitValue("主标题","SANTORINI");
     assert.ok(await title.evaluate(node => node.isConnected));
     assert.ok(await originalInput.evaluate(node => node.isConnected));
+    await page.waitForFunction(() =>
+      document.querySelector(".panel-root").contains(document.elementFromPoint(240,728)));
     await page.mouse.move(240,728);
-    await page.mouse.wheel(0,620);
+    await wheel(620);
     await page.waitForFunction(() => document.querySelector(".panel-root").scrollTop > 300);
     assert.equal(await page.evaluate(async () => { app.close(); return await app.done; }), 0);
-    assert.equal(await page.locator("[drawable]").count(), 0);
+    await checkPolyfill();
     assert.deepEqual(errors, []);
     console.log("PASS Poster Lab", renderer, scale + "x");
   } catch (error) {
@@ -284,9 +284,32 @@ async function test(renderer, scale) {
     await page.close();
   }
 }
+
+async function previewTest(renderer) {
+  const page = await browser.newPage({viewport:{width:1372,height:852}});
+  try {
+    const checkPolyfill = await openExample(page,url,renderer,
+      renderer !== "raster" && 'export function install() { throw Error("installation failed"); }');
+    await page.getByRole("button",{name:"选择阿尔卑斯模板"}).waitFor();
+    assert.equal(await page.locator("[drawable]").count(),0);
+    // The preview remains usable when the React factories could not mount.
+    const preview = () => page.screenshot({clip:{x:400,y:200,width:350,height:400}});
+    const before = await preview();
+    await page.mouse.click(85,431);
+    await presented(page);
+    assert.ok(!before.equals(await preview()), "switching templates updates the Scoop preview");
+    assert.equal(await page.evaluate(async () => { app.close(); return await app.done; }), 0);
+    await checkPolyfill();
+    console.log("PASS Poster Lab preview",renderer);
+  } finally {
+    await page.close();
+  }
+}
 try {
   await test("webgl2", 1);
   if (process.env.TEST_WEBGPU) await test("webgpu", 2);
+  await previewTest("webgl2");
+  await previewTest("raster");
 } finally {
   await browser.close();
   server.close();

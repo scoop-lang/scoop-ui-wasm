@@ -6,10 +6,28 @@ import scoop.graphics.text.*
 import scoop.math.*
 import scoop.window.accessibility.*
 
+internal class PreviewHeader(props: Props<Unit>, scope: ComponentScope) : Element<Unit>(scope) {
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > = LayoutResult(LayoutMetrics(constraints.constrain(Size(320.0, 58.0))), Unit)
+
+    public override fun scene(context: SceneContext, layout: Unit) {
+        val size = context.size
+        context
+            .draw { paint ->
+                type(
+                    paint.canvas, scope.defaultFonts, "Poster Lab   /   HTML 控件不可用，可切换模板预览海报",
+                    20.0, size.height / 2.0, 15.0, rgb(0x182139), maxWidth = size.width - 40.0
+                )
+            }
+    }
+}
+
 internal class Workspace(
     val poster: Poster,
     val paper: Image,
     val camera: Camera,
+    val preview: Boolean,
     val choose: (Int) -> Unit !{Throw<Throwable>},
     val move: (Double, Double) -> Unit !{Throw<Throwable>},
     val moveTicket: (Double, Double) -> Unit !{Throw<Throwable>},
@@ -113,8 +131,9 @@ internal class WorkspaceView(private val props: Props<Workspace>, scope: Compone
         val mobile = w < 760.0
         val wide = w >= 930.0 && h >= 565.0
         val bar = if (mobile) 58.0 else 68.0
-        val right = if (mobile) w else limit(w * 0.26, 318.0, 374.0)
-        val lower = if (mobile) min(340.0, h * 0.40) else max(0.0, h - bar)
+        val preview = props.value.preview
+        val right = if (preview) 0.0 else if (mobile) w else limit(w * 0.26, 318.0, 374.0)
+        val lower = if (preview) 0.0 else if (mobile) min(340.0, h * 0.40) else max(0.0, h - bar)
         val left = if (wide) limit(w * 0.133, 158.0, 192.0) else 0.0
         val rail = if (wide)
             Rect(0.0, bar, left, h - bar)

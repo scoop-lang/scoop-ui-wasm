@@ -84,7 +84,7 @@
     });
     if (typeof app === "number") throw Error("Exited with code " + app);
     window.app = app;
-    status.textContent = app.renderer + " · Scroll over the editor, type a name or expand the card.";
+    status.textContent = app.renderer + " · Scroll the left pane or try the scene controls on the right.";
     addEventListener("pagehide", event => { if (!event.persisted) app.close(); });
     status.textContent = "Closed with code " + await app.done;
   } catch (error) {

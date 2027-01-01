@@ -7,14 +7,58 @@
 EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int size), {
   const w = Module["scoopWindow"], canvas = w.canvas;
   const decode = (p,n) => new TextDecoder().decode(HEAPU8.subarray(p,p+n));
+  const nextId = () => w.elementSequence = (w.elementSequence || 0) + 1;
   if (!w.elements) {
-    const gpu = w.activeRenderer === "webgpu" && w.gpuDevice?.queue.drawElementImageToTexture;
-    const gl = w.activeRenderer === "webgl2" && w.webgl?.texElementSubImage2D;
-    if (!(gpu || gl) || !["captureElementImage","getElementImageDefaultSize",
-        "updateElementGeometry","clearElementGeometry","requestPaint"]
-          .every(k => typeof canvas[k] === "function")) return 0;
+    const queue = w.activeRenderer === "webgpu" && w.gpuDevice?.queue;
+    const gl = w.activeRenderer === "webgl2" && w.webgl;
+    if ((!gl && !queue) || w.htmlUnavailable) return 0;
+    const supported = () => "content" in canvas && "onpaint" in canvas &&
+      typeof (gl ? gl.texElementSubImage2D : queue.drawElementImageToTexture) === "function" &&
+      ["captureElementImage","getElementImageDefaultSize","updateElementGeometry",
+       "clearElementGeometry","requestPaint"].every(k => typeof canvas[k] === "function");
+    if (!supported()) {
+      // The mount ABI is synchronous. Wait on a unique subscription, then mount
+      // again with the latest props. Never retain Wasm pointers across import().
+      if (canvas.scoopHtmlPolyfill === false) return 0;
+      if (!w.htmlWaiting) {
+        const waiting = w.htmlWaiting = new Set();
+        const load = canvas.scoopHtmlPolyfill || (() =>
+          import(new URL("../underglass/index.js",import.meta.url)));
+        Promise.resolve().then(load).then(module => {
+          if (w.closed || !waiting.size || supported()) return;
+          module.install();
+          if (!supported()) throw Error("Missing HTML canvas or texture API");
+        }).catch(error => {
+          w.htmlUnavailable = true;
+          if (!w.closed) console.warn("HtmlView fallback",error);
+        }).finally(() => {
+          w.htmlWaiting = undefined;
+          for (const id of waiting) if (!w.closed) w.send(60,[id],["remount",""]);
+        });
+      }
+      const id = nextId();
+      w.htmlWaiting.add(id);
+      return id;
+    }
     const previous = canvas.getAttribute("content");
-    canvas.setAttribute("content","drawable");
+    const restore = () => {
+      canvas.content = previous ?? "fallback";
+      if (previous === null) canvas.removeAttribute("content");
+    };
+    // The reflected setter synchronously creates Underglass's sibling host.
+    try {
+      canvas.content = "drawable";
+      if (canvas.content !== "drawable") throw Error("Missing drawable canvas mode");
+    } catch (error) {
+      if (previous === null) canvas.removeAttribute("content");
+      else canvas.setAttribute("content",previous);
+      w.htmlUnavailable = true;
+      console.warn("HtmlView fallback",error);
+      return 0;
+    }
+    const sibling = canvas.nextElementSibling;
+    const host = globalThis.HTMLInCanvasPolyfill?.polyfilled &&
+      sibling?.hasAttribute("data-hic-host") ? sibling : null;
     const nodes = new Map(), roots = new WeakMap(), guards = new Map();
     const abort = new AbortController(), signal = abort.signal;
     const owns = target => {
@@ -80,14 +124,14 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
         el.remove();
       }
       guards.clear();
-      if (previous === null) canvas.removeAttribute("content");
-      else canvas.setAttribute("content",previous);
+      restore();
       w.elements = w.elementImage = undefined;
     };
     const invalidate = n => {
       n.dirty = true;
       n.stale = true;
-      canvas.requestPaint();
+      try { canvas.requestPaint(); }
+      catch (error) { fail(n,error); }
     };
     // Re-observe when a new width or data revision selects the same border box.
     // This keeps trial measurements and commit free of forced layout reads.
@@ -116,7 +160,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       send(n,"measure","",[n.width,n.height,cw,ch]);
     };
     const add = (name,data) => {
-      const id = w.elementSequence = (w.elementSequence || 0) + 1;
+      const id = nextId();
       const el = layer(), body = document.createElement("div");
       el.inert = true;
       el.setAttribute("aria-hidden","true");
@@ -155,7 +199,19 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
     };
     w.elementImage = (id,width,height) => {
       const n = nodes.get(id);
-      return n && n.px === width && n.py === height ? n.snapshot : null;
+      if (!n || n.px !== width || n.py !== height) return null;
+      // Ganesh's initial IMPLEMENTATION_COLOR_READ_* probes on a multisample
+      // buffer can leave INVALID_OPERATION before the first texture upload.
+      // Separate that error from scoop.graphics' post-upload error check.
+      if (gl && !w.htmlGlStarted) {
+        w.htmlGlStarted = true;
+        const error = gl.getError();
+        if (error && error !== gl.INVALID_OPERATION) {
+          console.warn("WebGL error before HTML upload",error);
+          return null;
+        }
+      }
+      return n.snapshot;
     };
     // The browser computes an ElementImage's default size against the current
     // canvas. Moving between displays can change it after paint but before
@@ -176,11 +232,11 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       for (const n of nodes.values()) {
         if (n.failed || !n.width || !n.height || !n.visible) continue;
         if (!n.dirty && !changed.has(n.el)) continue;
+        let snapshot;
         try {
-          const snapshot = canvas.captureElementImage(n.el);
+          snapshot = canvas.captureElementImage(n.el);
           const {width,height} = canvas.getElementImageDefaultSize(snapshot);
           if (!width || !height || width > 8192 || height > 8192 || width*height > 16777216) {
-            snapshot.close();
             throw Error("HtmlView snapshot is empty or exceeds the texture budget");
           }
           n.snapshot?.close();
@@ -189,13 +245,17 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
           n.py = Math.ceil(height);
           n.dirty = n.stale = false;
           send(n,"paint","",[++n.revision,0,n.px,n.py]);
-        } catch (error) { fail(n,error); }
+        } catch (error) {
+          if (snapshot !== n.snapshot) snapshot?.close();
+          fail(n,error);
+        }
       }
     },{signal});
     canvas.addEventListener("webglcontextlost",() => {
       for (const n of nodes.values()) clear(n);
     },{signal});
     canvas.addEventListener("webglcontextrestored",() => {
+      w.htmlGlStarted = false;
       for (const n of nodes.values()) invalidate(n);
     },{signal});
 
@@ -233,7 +293,13 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       t.panning = true;
       try { canvas.setPointerCapture(pointer); } catch (_) { /* Pointer already retired. */ }
     };
-    canvas.addEventListener("pointerdown", e => {
+    // Keep canvas listeners for captured sequences. In polyfill mode the
+    // original trusted events on HTML and shields travel through host instead.
+    const listen = (type,fn,options) => {
+      canvas.addEventListener(type,fn,options);
+      if (host) host.addEventListener(type,fn,options);
+    };
+    listen("pointerdown", e => {
       const n = owns(e.target);
       denied.delete(e.pointerId);
       mouseDrags.delete(e.pointerId);
@@ -273,7 +339,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       if (!canvas.hasPointerCapture(e.pointerId)) endTouch(e.pointerId);
     },{signal});
     for (const type of ["click","auxclick","contextmenu","pointerup","pointercancel"])
-      canvas.addEventListener(type,e => {
+      listen(type,e => {
         if (type === "pointerup" || type === "pointercancel") endTouch(e.pointerId,e);
         if (denied.has(e.pointerId)) {
           stop(e);
@@ -333,7 +399,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       }
       return mode === 2;
     };
-    canvas.addEventListener("pointermove",e => {
+    listen("pointermove",e => {
       const t = touches.get(e.pointerId);
       if (!t) return;
       if (t.source) {
@@ -372,7 +438,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       "a[href],button,input,textarea,select,[contenteditable],[tabindex]"))
       .filter(el => !el.disabled && el.tabIndex >= 0 && !el.closest("[inert]") && el.checkVisibility())
       .sort((a,b) => (a.tabIndex || 32768) - (b.tabIndex || 32768));
-    canvas.addEventListener("keydown",e => {
+    listen("keydown",e => {
       const n = owns(e.target);
       if (!n || !n.active || e.defaultPrevented || e.isComposing || e.key !== "Tab" ||
           e.metaKey || e.altKey || e.ctrlKey) return;
@@ -392,11 +458,11 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       const rect = target.getBoundingClientRect(), base = n.el.getBoundingClientRect();
       send(n,"focus","",[rect.left-base.left,rect.top-base.top,rect.width,rect.height]);
     };
-    canvas.addEventListener("focusin",e => {
+    listen("focusin",e => {
       const n = owns(e.target);
       if (n) { w.focusChange(); reveal(n); }
     },{signal});
-    canvas.addEventListener("focusout",e => {
+    listen("focusout",e => {
       const n = owns(e.target);
       if (n && !n.el.contains(e.relatedTarget)) queueMicrotask(() => {
         w.focusChange();
@@ -407,6 +473,16 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       const n = owns(document.activeElement);
       if (n) reveal(n);
     },{signal});
+    if (host) {
+      // Match scoop.window's bubble phase without redispatching DOM events.
+      ["pointerdown","pointerup","pointermove","pointerenter","pointerleave"]
+        .forEach((type,i) => host.addEventListener(type,e => w.routePointer(10+i,e),{signal}));
+      host.addEventListener("wheel",e => {
+        if (e.cancelable && !e.ctrlKey && !e.metaKey && !w.busy && w.deliver)
+          w.routePointer(16,e);
+      },{signal,passive:false});
+      for (const type of ["keydown","keyup"]) host.addEventListener(type,w.key,{signal});
+    }
 
     // Input shapes travel in window logical units. Only canvasClip and the
     // CSS path on overlapping HTML roots require an inverse transformation.
@@ -535,9 +611,17 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
             clear(n);
             continue;
           }
-          canvas.updateElementGeometry(n.el,{
-            canvasTransform:r.matrix,canvasClip:clip(inverse,r.bounds)
-          });
+          // Underglass implements canvasClip with an !important CSS clip-path.
+          // The exact band mask already includes the bounds. Preserve its holes
+          // and discard any empty clip left by a captured drag.
+          if (host && mask) {
+            if (n.projected && !n.active) canvas.clearElementGeometry(n.el);
+            canvas.updateElementGeometry(n.el,{canvasTransform:r.matrix});
+          } else {
+            canvas.updateElementGeometry(n.el,{
+              canvasTransform:r.matrix,canvasClip:clip(inverse,r.bounds)
+            });
+          }
           if (n.el.inert) {
             n.el.removeAttribute("aria-hidden");
             n.el.inert = false;
@@ -594,7 +678,10 @@ EM_JS(void, band_html, (int id, double x, double y, double width, double height)
   const n = Module["scoopWindow"].elements?.nodes.get(id);
   n?.frame.regions.at(-1).bands.push({x,y,width,height});
 });
-EM_JS(void, release_html, (int id), { Module["scoopWindow"].elements?.release(id); });
+EM_JS(void, release_html, (int id), {
+  const w = Module["scoopWindow"];
+  if (!w.htmlWaiting?.delete(id)) w.elements?.release(id);
+});
 EM_JS(int, can_import_html, (int id, int width, int height), {
   return Module["scoopWindow"].elements?.canImport(id,width,height) ? 1 : 0;
 });

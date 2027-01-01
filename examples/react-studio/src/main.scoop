@@ -222,6 +222,7 @@ private class Studio(scope: ComponentScope) : Component(scope) {
     private var editing = ""
     private val paper = scope.resource { paperTexture() }
     private var exported by state(0)
+    private var preview by state(false)
 
     private fun replace(value: Poster, group: String = "") {
         if (poster.sameAs(value)) return
@@ -279,7 +280,10 @@ private class Studio(scope: ComponentScope) : Component(scope) {
     }
 
     public override fun render(): View {
-        val model = poster
+        val model = if (preview)
+            poster.withTicket(Ticket(visible = false, seal = false))
+        else
+            poster
         val history = this
         val bar = Json
             .stringify(
@@ -292,7 +296,14 @@ private class Studio(scope: ComponentScope) : Component(scope) {
             )
         val header = htmlView(
             "toolbar", bar, height = HtmlExtent.Fill,
-            key = ViewKey.Text("toolbar"), onEvent = { value -> receive(value) }
+            key = ViewKey.Text("toolbar"), onEvent = { value -> receive(value) },
+            fallback = element(Unit, ::PreviewHeader),
+            onStatus = { status ->
+                when (status) {
+                    case Unavailable -> preview = true
+                    else -> {}
+                }
+            }
         )
         val inspector = htmlView(
             "inspector", model.json(camera), height = HtmlExtent.Fill,
@@ -305,7 +316,7 @@ private class Studio(scope: ComponentScope) : Component(scope) {
             key = ViewKey.Text("ticket"), onEvent = { value -> receive(value) }
         )
         val actions = Workspace(
-            model, paper, camera, { index ->
+            model, paper, camera, preview, { index ->
                 camera = Camera();
                 replace(preset(index))
             },

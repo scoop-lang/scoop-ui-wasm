@@ -6,11 +6,11 @@
 
 **[在线体验 Poster Lab · Scoop UI × React](https://scoop-lang.github.io/scoop-ui-wasm/)**　在海报里的 React 登机牌上拖动飞机、改姓名、点爱心，或试试「遮挡演示」。
 
-只支持 `wasm32-unknown-wasmgc`。需要支持 [HTML in Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) 和相应 GPU 上传接口的浏览器。运行时逐项检测能力，缺少接口或选用 Raster 时显示调用方提供的 Scoop 视图。
+目标为 `wasm32-unknown-wasmgc`。首次挂载 `htmlView` 时，库会检查 [HTML in Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) 和当前渲染器的纹理上传接口。原生支持时不请求补丁。缺少接口时按需加载本地 [Underglass](https://www.npmjs.com/package/@underglass/html-in-canvas-polyfill)，加载或安装失败后显示调用方提供的 `fallback`。Raster 直接显示 `fallback`。
 
 ## 运行示例
 
-安装带 Wasm GC 目标的 Scoop 和 Emscripten 7.0.5，确保 `scoop`、`emcc` 和 `node` 可用。在本仓库根目录执行以下命令。
+安装带 Wasm GC 目标的 Scoop 和 Emscripten 7.0.5，确保 `scoop`、`emcc`、`node` 和 `npm` 可用。两个构建脚本会准备依赖，并将补丁作为独立的 ES 模块复制到站点的 `underglass/` 目录。在本仓库根目录执行以下命令。
 
 ```sh
 scripts/build-example.sh
@@ -34,7 +34,7 @@ scripts/build-react-studio.sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 ```
 
-用支持 HTML in Canvas 的 Chrome 打开 [本地编辑器](http://127.0.0.1:4173/)。首次构建需要 npm 和中文字体，脚本会自动准备依赖。
+用 Firefox 或 Chrome 打开 [本地编辑器](http://127.0.0.1:4173/)。首次构建还会准备中文字体。HTML 控件不可用时仍可切换海报模板。
 
 ## 接入与验证
 
@@ -45,14 +45,19 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 
 ```sh
 scoop test src/scoop.ui.wasm --target wasm32-unknown-wasmgc --release
-WEBGPU=1 scripts/build-example.sh
 npm ci --ignore-scripts
+WEBGPU=1 scripts/build-example.sh
+WEBGPU=1 scripts/build-react-studio.sh
 npx playwright-core install --only-shell chromium
+npx playwright-core install firefox
 npm test
+node tests/react-studio.mjs
+TEST_FIREFOX=1 npm test
+TEST_FIREFOX=1 node tests/react-studio.mjs
 ```
 
-用 `CHROME_PATH` 指定本机 Chrome 可执行文件。用 `TEST_WEBGPU=1` 额外执行 WebGPU 场景。用 `STRESS=1` 验证 50 次独立实例重挂和 300 帧滚动。浏览器测试使用临时本地 HTTP 服务、真实指针和键盘事件，核对像素、命中、资源和清理行为。
+默认使用 Playwright Chromium。可用 `CHROME_PATH` 指定本机 Chrome 可执行文件，或用 `TEST_FIREFOX=1` 选择 Playwright Firefox。两组命令都可加 `TEST_WEBGPU=1` 覆盖 WebGPU，Firefox 在该模式下会打开窗口，需要图形会话和可用的 GPU 适配器。用 `STRESS=1` 验证 50 次独立实例重挂和 300 帧滚动。浏览器测试使用临时本地 HTTP 服务、真实指针和键盘事件，核对像素、命中、资源和清理行为。
 
 ## 许可
 
-代码使用 MIT 或 Apache-2.0。示例中的 Roboto Regular 来自 Skia `f326a1e25fc736704063922b9ce76b527b1c5efe` 的测试字体，Copyright 2011 Google Inc.，见 [Apache 2.0 许可](examples/html-view/Roboto-LICENSE.txt)。分发示例时保留 [Skia 与第三方许可](examples/html-view/licenses)。
+代码使用 MIT 或 Apache-2.0。两个示例分发的 Underglass 使用 MIT 许可，构建时一并复制到 `licenses/underglass-LICENSE.txt`。示例中的 Roboto Regular 来自 Skia `f326a1e25fc736704063922b9ce76b527b1c5efe` 的测试字体，Copyright 2011 Google Inc.，见 [Apache 2.0 许可](examples/html-view/Roboto-LICENSE.txt)。分发示例时保留 [Skia 与第三方许可](examples/html-view/licenses)。
