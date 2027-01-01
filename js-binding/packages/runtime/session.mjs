@@ -11,6 +11,20 @@ export class BridgeError extends Error {
   }
 }
 
+// Use the module URL at the call site so packaged clients also work in Node.
+export async function loadEntry(entry, fallback, base) {
+  const url = new URL(entry ?? fallback, base)
+  const label =
+    url.protocol === "file:" ? url.pathname.split("/").slice(-2).join("/") : url.origin + url.pathname
+  try {
+    const module = await import(/* @vite-ignore */ url.href)
+    if (typeof module.default !== "function") throw Error("Invalid Wasm GC module")
+    return module.default
+  } catch (cause) {
+    throw new Error("Cannot import Wasm GC entry " + label, { cause })
+  }
+}
+
 export function deferred() {
   let resolve, reject
   const promise = new Promise((ok, fail) => {

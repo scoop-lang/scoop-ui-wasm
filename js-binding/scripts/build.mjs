@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { copyFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -9,6 +9,25 @@ function run(cli, ...args) {
 }
 execFileSync("../scripts/prepare-demo-font.sh", { stdio: "inherit" })
 run("generator", "build", "--project", "examples/scores", "--out", "dist/scores")
+const metadata = "target/demo-package"
+mkdirSync(metadata, { recursive: true })
+copyFileSync("../examples/react-studio/Noto-LICENSE.txt", metadata + "/noto-license.txt")
+copyFileSync(
+  "node_modules/@expo-google-fonts/space-grotesk/LICENSE_FONT",
+  metadata + "/space-grotesk-license.txt",
+)
+writeFileSync(
+  metadata + "/package.json",
+  JSON.stringify({
+    name: "@generated/widgets",
+    version: "0.1.0",
+    private: true,
+    scoopNotices: {
+      "widgets.web/Gallery-NotoSansCJKsc-Regular.otf": "noto-license.txt",
+      "widgets.web/SpaceGrotesk_700Bold.ttf": "space-grotesk-license.txt",
+    },
+  }),
+)
 run(
   "ui-generator",
   "build",
@@ -16,13 +35,10 @@ run(
   "examples/widgets",
   "--out",
   "dist/widgets",
+  "--npm-manifest",
+  metadata + "/package.json",
   "--resource",
   "node_modules/@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf",
   "--resource",
   "../target/fonts/Gallery-NotoSansCJKsc-Regular.otf",
-)
-copyFileSync("../examples/react-studio/Noto-LICENSE.txt", "dist/widgets/noto-license.txt")
-copyFileSync(
-  "node_modules/@expo-google-fonts/space-grotesk/LICENSE_FONT",
-  "dist/widgets/space-grotesk-license.txt",
 )

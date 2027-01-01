@@ -1,14 +1,14 @@
 # 用 Scoop Bundle 生成可发布的 JavaScript SDK 和 UI 组件包
 
-**下一阶段设计提案。** 本文以三个 Wasm GC Cone 的 `0.1.0` 为首个联调组合。两个 npm 工具名、命令扩展、公开接口和清单格式均待实现。现有示例仍按 [js-binding README](../js-binding/README.md) 运行。
+**当前进度**　三个 Wasm GC Cone 的 `0.1.0` 已在 Scoop registry 发布。两个 npm 作者工具已实现，使用 `scoop-bundle 0.3.0` 做真实入口验收。当前用[独立 tarball 安装](../js-binding/README.md#安装作者工具候选包)，下文的 npm registry 安装命令供公开发布后使用。
 
-[发布方案](js-binding-release.md) 说明由谁发行哪些包，本文规定 npm 工具怎样消费 `scoop-bundle/docs/bundle-dependencies.md` 第 5、6、10 节的输出。Bundle 的 `web` 格式和传入已有构建结果的命令行仍在设计中。应先用真实入口验证接口，再确定支持的首个 Bundle 版本。
+[发布方案](js-binding-release.md) 说明由谁发行哪些包。本文记录工具怎样消费 [Scoop Bundle 的 Web 交付结果](https://github.com/scoop-lang/scoop-bundle/blob/main/docs/bundle-dependencies.md)，以及后续公开发行的验收计划。
 
 **核心决策是让每个最终 Wasm 入口只编译一次，交给 Bundle 打包一次。** npm 工具生成接口、编排构建并组装 npm 包。库声明的识别、资源合并、加载器文件检查和随包许可收集统一交给 Bundle。框架适配器只消费组件描述和 DOM 接口。
 
 ## 1. 两种作者工具，一套交付流程
 
-| 使用者 | 安装的开发依赖（暂名） | 构建结果 |
+| 使用者 | 安装的开发依赖 | 构建结果 |
 |---|---|---|
 | 只导出计算方法的库作者 | `@scoop-lang/js-bridge`，提供 `scoop-js` | 命名参数的异步 SDK、类型、服务入口 |
 | 导出 Scoop UI 工厂的作者 | `@scoop-lang/ui-bridge`，提供 `scoop-ui-js`，精确依赖通用工具 | DOM 组件、描述、类型、UI 入口。可加 React，有普通方法时再加独立的服务入口 |
@@ -19,7 +19,7 @@
 
 ### 1.1 普通服务
 
-以下命令是拟议工作流。库作者准备一个带 `@JsExport` 的 library Cone，业务库示例见 [Scores](../js-binding/examples/scores/src/scores.scoop)。独立工程的 `[dependencies]` 使用 `"scoop:scoop.js" = "=0.1.0"`。需要 UI 时，再声明业务代码实际导入的 UI 库。
+库作者准备一个带 `@JsExport` 的 library Cone，业务库示例见 [Scores](../js-binding/examples/scores/src/scores.scoop)。独立工程的 `[dependencies]` 使用 `"scoop:scoop.js" = "=0.1.0"`。需要 UI 时，再声明业务代码实际导入的 UI 库。
 
 ```sh
 npm install --save-dev --save-exact @scoop-lang/js-bridge@0.1.0
@@ -48,54 +48,42 @@ npm pack ./dist/widgets --json --ignore-scripts
 | 参数 | 约定 |
 |---|---|
 | `--project`、`--package`、`--source` | 维持现有含义。前者选择唯一 library，第二个过滤 Scoop 包名，最后一个改用源码查询。虚拟工作区选择不唯一时提示指定成员目录 |
-| `--out`、`--work-dir` | 输出目录和拟新增的可写工作目录。默认分别为业务项目的 `dist/`、`target/js-binding/`。工作目录隔离查询、服务、组件三个工程。输出与工作目录不能互相覆盖 |
-| `--npm-manifest` | 拟新增。只读取 npm 发布元数据，路径相对当前工作目录。缺省输出 `private: true` 的本地包。不得据此改变 Scoop 坐标或工具链 |
+| `--out`、`--work-dir` | 输出目录和可写工作目录。默认分别为业务项目的 `dist/`、`target/js-binding/`。工作目录隔离查询、服务、组件三个工程。输出与工作目录不能互相覆盖 |
+| `--npm-manifest` | 只读取 npm 发布元数据，路径相对当前工作目录。缺省输出 `private: true` 的本地包。不得据此改变 Scoop 坐标或工具链 |
 | `--resource` | 保留现有可重复的 UI 资源参数。转给 UI 入口的 `scoop build --web-resource`。库级资源优先放入库自己的 Bundle 声明。混合包不会把此列表追加到服务 |
-| `--bundle-config` | 拟新增。把作者准备的应用级 Bundle 配置传给当前入口，例如绑定外部 provider。混合包可写 `--bundle-config widgets=./UI.toml` 和 `--bundle-config service=./API.toml`。多入口时拒绝无入口名的配置。文件内相对路径始终由 Bundle 按原定义文件解析 |
+| `--bundle-config` | 把作者准备的应用级 Bundle 配置传给当前入口，例如绑定外部 provider。混合包可写 `--bundle-config widgets=./UI.toml` 和 `--bundle-config service=./API.toml`。多入口时拒绝无入口名的配置。文件内相对路径始终由 Bundle 按原定义文件解析 |
 | `generate react --from DIR [--out DIR]` | 缺省只允许在工具生成的本地成品中追加或替换 React 子路径。显式 `--out` 生成独立包，可另传 `--npm-manifest`。来源是已安装包时要求独立输出 |
 | `--target` | 保留已有入口的兼容参数，拒绝其他 target。对不适用的选项、未知字段和重复入口立即报错 |
 
-`--bundle-config` 的实现取决于 Bundle 交付的外部配置接口。简单项目无需额外配置。首发工具不内置编译器、Bundle 可执行文件、Scoop 库源码或预编译业务 Wasm，安装阶段不下载工具链。
+`--bundle-config` 透传给 Bundle 的 `--config`。`--offline` 使用已准备的依赖，`--dev-cones` 仅用于本地私有产物。简单项目无需额外配置。首发工具不内置编译器、Bundle 可执行文件、Scoop 库源码或预编译业务 Wasm，安装阶段不下载工具链。
 
 ## 2. 共用生成器与框架边界
 
-保留 `js-binding/package.json` 的私有开发工作区。拟在 `js-binding/npm/js-bridge/` 与 `js-binding/npm/ui-bridge/` 各维护公开清单、README 和许可证说明。使用明确文件列表从现有源码组装两份候选。模板由所属包相对自身 `import.meta.url` 定位，运行时不写安装目录。
+保留 `js-binding/package.json` 的私有开发工作区。在 `js-binding/npm/js-bridge/` 与 `js-binding/npm/ui-bridge/` 各维护公开清单、README 和许可证说明。使用明确文件列表从现有源码组装两份候选。模板由所属包相对自身 `import.meta.url` 定位，运行时不写安装目录。
 
 | 模块 | 修改重点 |
 |---|---|
 | [generator/project.mjs](../js-binding/packages/generator/project.mjs) | 分离成员发现、LSP 查询与入口构建。去掉对安装根的 `src/`、`target/cache` 假设。对外暴露受版本约束的 `@scoop-lang/js-bridge/generator` |
 | [generator/surface.mjs](../js-binding/packages/generator/surface.mjs) 与 [service.mjs](../js-binding/packages/generator/service.mjs) | 提供导出筛选、值类型、调用与服务计划。服务计划返回入口源码、描述及 JS/TS 文件。由包组装阶段统一生成清单 |
-| 拟新增 `generator/bundle.mjs`、`generator/package.mjs` | 前者只与 Bundle 交换构建记录和输出位置，后者接收一个或多个完整交付目录、生成 npm 文件和资产索引。两个工具共用实现 |
+| [Bundle 适配](../js-binding/packages/generator/bundle.mjs)、[npm 组装](../js-binding/packages/generator/package.mjs) | 前者只与 Bundle 交换构建记录和输出位置，后者接收一个或多个完整交付目录、生成 npm 文件和资产索引。两个工具共用实现 |
 | [ui-generator](../js-binding/packages/ui-generator) | 通过 `/generator` 调用通用能力。识别 `View`、`Binding<T>` 和事件，输出组件计划。移除跨 npm 包的相对导入和工作区路径拼接 |
 | [runtime](../js-binding/packages/runtime)、[dom](../js-binding/packages/dom)、[react](../js-binding/packages/react) | 成品携带需要的 JS 模板。通用工具拥有会话与值转换，UI 工具拥有 DOM 与 React 模板。React 生成器只读公开描述、类型及包元数据 |
 
-### 2.1 通用接口草案
+### 2.1 通用接口
 
-优先把以下操作作为独立可测试单元。公开的 `/generator` 返回结构化数据并提供类型声明。CLI 负责参数、日志和退出码。通用工具不导入 UI 代码，也不判断某个方法能否作为 React 组件。
+[`/generator` 的类型声明](../js-binding/packages/generator/index.d.mts) 与 ESM 一并导出。以下为单次同步调用。CLI 另负责参数、工作目录锁、日志和退出码。多任务使用独立工作目录。
 
 ```ts
-type EntryPlan = {
-  id: string
-  source: string
-  dependencies: Record<string, string>
-  schema: { schema: number, contract: string }
-  files: ReadonlyMap<string, string>
-  resources: readonly string[]
-}
-type WebDelivery = {
-  id: string
-  root: string
-  primaryWeb: string
-  documents?: string
-  licenses?: string
-}
+import {
+  openProvider, inspect, selectExports, planService, buildEntry, assemblePackage, toolchain,
+} from "@scoop-lang/js-bridge/generator"
 
-const project = await openProvider(options)
-const surface = await inspect(project)
+const project = openProvider({ project: "./scores", out: "./dist/scores" })
+const surface = inspect(project)
 const methods = selectExports(surface)
 const plan = planService(surface, methods)
-const delivery = await buildEntry(project, plan)
-await assemblePackage(options, [{ plan, delivery }])
+const delivery = buildEntry(project, surface, plan)
+assemblePackage(project, [{ plan, delivery }], toolchain())
 ```
 
 `EntryPlan` 和 `WebDelivery` 是两个 npm 工具之间的内部数据约定。`WebDelivery` 中只有 `root` 是本次构建的本机目录，其余路径均相对该根。它不要求 Bundle 输出同名 JSON。通用工具还提供值类型、编码、调用源代码生成、运行时模板和协议能力查询。保留现有 `smol-toml` 用于生成清单等有限操作。
@@ -142,13 +130,20 @@ scoop build "$ENTRY" --target wasm32-unknown-wasmgc --release --locked \
 | 位置和配置 | 匹配这张图的只读位置表或 Bundle 可读取的定位上下文。可选传递该入口独立的应用配置与外部 provider 绑定 |
 | 输出位置 | 每个入口独占一个空暂存根。记录 Bundle 返回的交付位置，整体接收主 `.web`、额外 `.web`、`documents/` 和 `licenses/` |
 
-**优先使用 Bundle 的“已有构建结果”模式。** 接入代码集中在 `generator/bundle.mjs`，通过子进程参数数组调用，读取机器可读结果。暂不规定未落地的 Bundle 选项或 JSON 字段。若项目模式先具备按指定锁构建、传入资源、返回可核对记录的能力，也可以把链接委托给 Bundle 一次，取消生成器内的那次链接。不可在一次构建中串行走两条链接路径。
+[生成器](../js-binding/packages/generator/bundle.mjs) 将 schema 2 的构建记录写到 `$ENTRY/build.json`。`plan` 读取依赖材料的归属，实际打包只有一次。两次命令均使用已有的构建结果。在命令行重现时，将上方 `scoop build` 的标准输出重定向至该文件。
 
-**对接时已有一个可复现的缺口。** 本地使用 Scoop `0.2.0-alpha.4` 读取现有两个示例入口的离线 PM 元数据，返回 `version = 19`。服务图 7 个节点中 6 个有清单，组件图 23 个节点中 22 个有清单。其余均为 `scoop.core` 的预编译 `.slib`。数量仅说明此样本。应由工具链或 Bundle 确认该类节点如何证明无声明，或提供伴随清单。npm 工具保留 `SourceUnavailable` 及引入链，不把任何缺失清单按空声明处理。
+```sh
+scoop bundle plan "$ENTRY" --build-result "$ENTRY/build.json" --format web \
+  --target wasm32-unknown-wasmgc --output-dir "$ENTRY/bundle" --json
+scoop bundle "$ENTRY" --build-result "$ENTRY/build.json" --format web \
+  --target wasm32-unknown-wasmgc --output-dir "$ENTRY/bundle" --json
+```
+
+工具校验 schema 1 的 `bundle-plan` 和 `bundle`，核对实际 executable、目标、profile、格式和输出边界。Bundle 0.3.0 负责从 PM 获取位置。对于来源为 sysroot 且没有清单的预编译 `scoop:scoop.core`，Bundle 有专门处理。其他缺少清单的依赖仍由 Bundle 报告 `SourceUnavailable` 和引入链。
 
 ### 3.3 资源、许可与独立 Web 目录
 
-优先让库作者在分发的 Cone 内声明资源和随包许可，使用 Bundle 提案的 schema。比如组件库随包提供一份字体时，可按下列方式声明。字体、许可文件需要实际进入 Cone 归档。
+优先让库作者在分发的 Cone 内声明资源和随包许可，使用 Bundle 0.3.0 的 schema。比如组件库随包提供一份字体时，可按下列方式声明。字体、许可文件需要实际进入 Cone 归档。
 
 ```toml
 [tool.bundle]
@@ -165,7 +160,7 @@ from = "fonts/OFL.txt"
 when = { arch = "wasm32", env = "wasmgc" }
 ```
 
-- Bundle 负责检查加载器固定文件，平铺字体等资源，合并暂存副本的 `resources.json`，处理重复项、缺失、越界与大小写冲突。通过 `--resource` 注入的外部字体也须在应用配置中提供对应许可与来源。
+- Bundle 负责检查加载器固定文件，平铺字体等资源，合并暂存副本的 `resources.json`，处理重复项、缺失、越界与大小写冲突。通过 `--resource` 注入的外部字体可在[业务发布清单](../js-binding/README.md#生成可分发的业务包)用 `scoopNotices` 显式关联许可。
 - Bundle 交付 `kind = "web"` 的独立目录时，npm 工具将其随所属入口整组保留，维持相对位置和独立索引。不会为这些目录自动合成新的 JS API。需另一个可调用 SDK 时，显式提供该入口的接口描述和配套产物留待后续设计。
 - npm 工具只验证交付边界、根级命名冲突、复制完整性和可追溯性。它不展开 `tool.bundle.requires`，不修改 `resources.json`，也不重写 `app.mjs` 或 `native.mjs`。不将 `native/bridge.c`、编译器输出记录、临时项目和锁文件分发给浏览器。
 
@@ -202,7 +197,7 @@ when = { arch = "wasm32", env = "wasmgc" }
 | 包根 `assets.json` | npm 组装器 | 给部署工具列出最终要复制的文件、字节数、SHA-256、归属、许可引用及逻辑入口 |
 | 包根 `binding.json` | npm 组装器 | 给维护者说明提供方、实际依赖、工具版本、模板版本、入口协议、描述及资源对应关系 |
 
-建议 `assets.json` 采用下述最小结构，路径以 npm 包根为基准。`files` 对每个选中入口枚举其所有 `.web` 文件和随包材料。原始目录清点和 tarball 解包后清点必须一致。
+`assets.json` 采用下述结构，路径以 npm 包根为基准。`files` 对每个选中入口枚举其所有 `.web` 文件和随包材料。原始目录清点和 tarball 解包后清点必须一致。
 
 ```ts
 type Assets = {
@@ -224,7 +219,7 @@ type Assets = {
 }
 ```
 
-- `origin` 记录可分发的来源标识，`notices` 指向包内文件。Bundle 当前提案只承诺返回输出位置。若没有逐文件归属接口，保留入口和可确认的来源，允许作者显式补充映射。不能凭文件名推断授权。缺少必要许可归属时阻止公开发行，允许本地私有验证并给出缺项。
+- `origin` 记录可分发的来源标识，`notices` 指向包内文件。从 `plan.requirements` 读取可确认的声明来源，对应收录同来源的 Bundle 许可。可通过 `scoopNotices` 显式补充映射。公开包的额外资源必须具备关联许可。作者负责核对许可适用范围。
 - 在最终字节上按入口计算 `digest`。将每项 `[path, bytes, sha256]` 按规范相对路径的 UTF-8 字节序排序，序列化为无多余空白的 JSON 数组，对 UTF-8 字节取 SHA-256 小写十六进制。路径使用 `/`，禁止绝对路径、空段、`.`、`..` 及逃逸链接。入口摘要不含 `assets.json` 自身、机器路径或时间戳。
 - `binding.json` 以 schema 1 记录 npm 包身份、提供方坐标、每个入口的契约和描述摘要、实际依赖版本及可公开的来源标识、目标、工具与协议版本、对应的资产摘要。排除本地路径、凭证、未脱敏仓库 URL 和原始 PM 输出。发布工作流另存 tarball 摘要，避免自引用。
 
@@ -285,6 +280,8 @@ export function Review() {
 
 ## 7. 实施拆分与验收
 
+下表保留分阶段验收目标。前五阶段通过[仓库外工具测试](../js-binding/scripts/test-tools.mjs)、[隔离消费工程](../js-binding/tests/consumer)和[示例工作流](../.github/workflows/pages.yml)执行。第六阶段尚未启用。
+
 | 阶段 | 交付与依赖 | 通过条件 |
 |---|---|---|
 | 1. 冻结对接样本 | 取现有 `scores`、`widgets`，增加一个同时导出服务和组件的测试库。保存脱敏的构建记录、图、位置覆盖报告和 Bundle 交付目录样本 | 能复现 `scoop.core` 位置缺口，确认谁提供依据。与 Bundle 确认版本、输入与输出位置约定 |
@@ -306,8 +303,6 @@ export function Review() {
 | 站点 | 根路径、子路径、两个版本共存、重复复制、入口 404、SPA 返回 HTML、错误 MIME。核对 `.mjs` 与 `application/wasm`，恢复旧站点后仍可加载 |
 | 发行 | 新用户从 tarball 安装后调用 `node_modules/.bin`。无 npm 写入凭据也能执行全部 PR 验收。错误标签、版本与摘要不一致不得进入上传 |
 
-### 7.2 需要先确认的三项接口
+### 7.2 后续发行
 
-1. **Bundle 交接。** 首个可用版本如何接收已有构建结果、入口锁和位置表，怎样区分主 `.web`、附加目录和随包材料，在哪里取得足够的文件归属信息。此项决定第 4 阶段接入方式。
-2. **预编译依赖。** 谁能为 `scoop.core` 等没有清单的节点提供明确的无声明证明或伴随清单。此项影响完整收集验收。
-3. **npm 发行身份。** 确认 scope、两个包名、首次发行权限与维护者。此项仅阻塞公开发行。前五阶段可以先用本地 tarball 或隔离测试 registry 验证。
+Bundle 的交接和预编译依赖处理见[第 3.2 节](#32-交给-bundle-的内容)。当前 [npm candidates 工作流](../.github/workflows/release-js.yml) 只保存通过验证的候选文件和校验值。公开发布前需确认 scope、包名、首次发行权限和维护者，并单独配置可信发布。

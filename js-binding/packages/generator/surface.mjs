@@ -1,3 +1,5 @@
+import { abi, compatible } from "./core.mjs"
+
 const reserved = new Set(["then", "constructor", "__proto__", "prototype", "done", "close"])
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/
 const quote = JSON.stringify
@@ -16,7 +18,8 @@ export function selectExports(surface) {
           (a) =>
             a.name === "JsExport" &&
             a.package === "scoop.js" &&
-            a.declaringCone === "scoop:scoop.js:0.1.0",
+            compatible(a.declaringCone, "scoop:scoop.js", abi.marker) &&
+            (!surface.nodes || a.declaringCone === surface.nodes.get("scoop:scoop.js")?.coordinate),
         )
         if (!marker) continue
         if (annotationId && annotationId !== marker.id) throw Error("Inconsistent JsExport identity")

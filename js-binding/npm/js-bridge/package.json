@@ -1,0 +1,37 @@
+{
+  "name": "@scoop-lang/js-bridge",
+  "version": "0.1.0",
+  "description": "Generate typed JavaScript clients for Scoop Wasm GC libraries",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "bin": {
+    "scoop-js": "packages/generator/cli.mjs"
+  },
+  "exports": {
+    "./generator": {
+      "types": "./packages/generator/index.d.mts",
+      "import": "./packages/generator/index.mjs"
+    }
+  },
+  "files": [
+    "packages/generator",
+    "packages/runtime",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "README.md"
+  ],
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scoop-lang/scoop-ui-wasm.git",
+    "directory": "js-binding/npm/js-bridge"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

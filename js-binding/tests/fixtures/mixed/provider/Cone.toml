@@ -1,0 +1,26 @@
+schema = 1
+
+[cone]
+group = { workspace = true }
+version = { workspace = true }
+name = "reviews"
+kind = "library"
+supported-targets = ["wasm32-unknown-wasmgc"]
+
+[dependencies]
+"scoop:scoop.js" = { workspace = true }
+"scoop:scoop.ui" = "0.2.0"
+"scoop:scoop.ui.component" = "0.2.4"
+
+[tool.bundle]
+schema = 1
+
+[[tool.bundle.requires]]
+kind = "resource"
+from = "labels.txt"
+when = { env = "wasmgc" }
+
+[[tool.bundle.requires]]
+kind = "license"
+from = "NOTICE.txt"
+when = { env = "wasmgc" }

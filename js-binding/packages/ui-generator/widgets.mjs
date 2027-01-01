@@ -1,6 +1,9 @@
-import { join } from "node:path"
-import { buildWeb, contract, copy, json, root, write } from "../generator/project.mjs"
+import { readFileSync } from "node:fs"
 import {
+  compatible,
+  contract,
+  runtime,
+  text,
   Values,
   encode,
   decode,
@@ -9,11 +12,13 @@ import {
   scoop,
   invocation,
   providerImports,
-} from "../generator/surface.mjs"
+} from "#generator"
 
 function ui(t, name) {
   return (
-    t.kind === "nominal" && t.path.join(".") === "scoop.ui." + name && t.cone === "scoop:scoop.ui:0.2.0"
+    t.kind === "nominal" &&
+    t.path.join(".") === "scoop.ui." + name &&
+    compatible(t.cone, "scoop:scoop.ui", "0.2")
   )
 }
 export function isWidget(entry) {
@@ -70,7 +75,7 @@ function widget(entry, i, values) {
   return { spec, source }
 }
 
-export function planWidgets(surface, exports) {
+function factoriesFor(surface, exports) {
   const values = new Values(surface)
   const factories = exports.map((m, i) => widget(m, i, values))
   const specs = factories.map((f) => f.spec)
@@ -119,50 +124,55 @@ function types(spec) {
 export declare const ${spec.name}: Definition<${spec.name}Inputs, ${edits.join(" | ") || "never"}, ${events.join(" | ") || "never"}>`
 }
 
-export function buildWidgets(config, surface, entries, resources) {
-  const { out } = config
-  const { schema, source } = planWidgets(surface, entries)
-  buildWeb(config, "widgets", source, {
-    libraries: [join(root, "src/scoop.ui.wasm.bridge")],
-    extra: ['"scoop:scoop.ui" = "0.2.0"'],
-    resources,
-  })
-  json(join(out, "schema/widgets.json"), schema)
-  json(join(out, "schema/types.json"), {
-    schema: 1,
-    contract: schema.contract,
-    types: schema.widgets.map((s) => ({
-      name: s.name,
-      inputs: fields(s.inputs),
-      events: Object.fromEntries(
-        s.events.map((e) => [e.name, e.args.map((t, i) => "arg" + i + ": " + ts(t)).join(", ")]),
-      ),
-    })),
-  })
-  const dom = join(out, "dom")
-  copy(dom, join(root, "packages/dom"), ["host.mjs", "host.d.mts"])
-  copy(dom, join(root, "packages/runtime"), ["session.mjs", "value.mjs"])
-  write(
-    join(dom, "index.mjs"),
+export function planWidgets(surface, entries, resources = []) {
+  const { schema, source } = factoriesFor(surface, entries)
+  const files = new Map()
+  files.set("schema/widgets.json", text(schema))
+  files.set(
+    "schema/types.json",
+    text({
+      schema: 1,
+      contract: schema.contract,
+      types: schema.widgets.map((s) => ({
+        name: s.name,
+        inputs: fields(s.inputs),
+        events: Object.fromEntries(
+          s.events.map((e) => [e.name, e.args.map((t, i) => "arg" + i + ": " + ts(t)).join(", ")]),
+        ),
+      })),
+    }),
+  )
+  for (const name of ["host.mjs", "host.d.mts"])
+    files.set("dom/" + name, readFileSync(new URL("../dom/" + name, import.meta.url), "utf8"))
+  for (const name of ["session.mjs", "value.mjs"]) files.set("dom/" + name, runtime(name))
+  files.set(
+    "dom/index.mjs",
     `export { mountWidget } from "./host.mjs"
-const load = async entry => (await import(entry ?? new URL("../widgets.web/app.mjs",import.meta.url))).default
+import {loadEntry} from "./session.mjs"
+const load = entry => loadEntry(entry,"../widgets.web/app.mjs",import.meta.url)
 ${schema.widgets.map((s) => "export const " + s.name + " = Object.freeze({load, contract:" + quote(schema.contract) + ", spec:" + quote(s) + "})").join("\n")}
 `,
   )
-  write(
-    join(dom, "index.d.mts"),
-    `import type { Definition } from "./host.mjs"
+  files.set(
+    "dom/index.d.mts",
+    `export declare const entryPath: string
+import type { Definition } from "./host.mjs"
 export * from "./host.mjs"
 ${schema.widgets.map(types).join("\n")}
 `,
   )
-  json(join(out, "package.json"), {
-    name: "@generated/" + config.provider.split(":")[1],
-    version: config.provider.split(":")[2],
-    type: "module",
-    exports: {
-      "./dom": { types: "./dom/index.d.mts", import: "./dom/index.mjs" },
-      "./schema/*": "./schema/*",
-    },
-  })
+  return {
+    id: "widgets",
+    schema,
+    source,
+    files,
+    managed: ["scoop:scoop.ui.wasm.bridge"],
+    dependencies: { "scoop:scoop.ui": "0.2.0", "scoop:scoop.ui.wasm.bridge": "=0.1.0" },
+    resources,
+    module: "dom/index",
+    subpath: "./dom",
+    schemaExports: { "./schema/*": "./schema/*" },
+    description: "schema/widgets.json",
+    types: "schema/types.json",
+  }
 }

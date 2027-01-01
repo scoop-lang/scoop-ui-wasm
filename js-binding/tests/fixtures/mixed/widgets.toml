@@ -1,0 +1,10 @@
+[bundle]
+schema = 1
+
+[[bundle.requires]]
+kind = "resource"
+from = "widget-only.txt"
+
+[[bundle.requires]]
+kind = "license"
+from = "provider/NOTICE.txt"

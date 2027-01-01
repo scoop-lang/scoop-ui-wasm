@@ -1,0 +1,13 @@
+package sample.reviews
+
+import scoop.js.JsExport
+import scoop.ui.*
+import scoop.ui.component.rating as makeRating
+
+public object Reviews {
+    @JsExport("Rating")
+    public fun rating(value: Binding<Double>): View = makeRating(value)
+
+    @JsExport
+    public fun percent(value: Int): Int = value * 20
+}
