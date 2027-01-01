@@ -21,17 +21,25 @@ test("React generation needs only a published schema and no Scoop, UI binaries o
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   cpSync("dist/widgets/schema", join(dir, "schema"), { recursive: true })
   cpSync("dist/widgets/package.json", join(dir, "package.json"))
+  cpSync("dist/widgets/binding.json", join(dir, "binding.json"))
   const cmd = spawnSync(
     process.execPath,
-    ["packages/ui-generator/cli.mjs", "generate", "react", "--from", dir],
+    ["packages/ui-generator/cli.mjs", "generate", "react", "--from", dir, "--out", dir + "-react"],
     { encoding: "utf8", env: { PATH: "" } },
   )
   assert.equal(cmd.status, 0, cmd.stderr)
+  const adapter = dir + "-react"
+  t.after(() => rmSync(adapter, { recursive: true, force: true }))
   for (const f of ["index.d.mts", "index.mjs", "runtime.mjs"])
     assert.equal(
-      readFileSync(join(dir, "react", f), "utf8"),
+      readFileSync(join(adapter, f), "utf8").replaceAll("@generated/widgets/dom", "../dom/index.mjs"),
       readFileSync("dist/widgets/react/" + f, "utf8"),
     )
+  const types = join(dir, "schema/types.json")
+  const data = readFileSync(types)
+  writeFileSync(types, data + "\n")
+  assert.throws(() => generateReact(dir, adapter), /mismatched widget binding/)
+  writeFileSync(types, data)
   const spec = JSON.parse(readFileSync(join(dir, "schema/widgets.json")))
   spec.widgets[0].inputs.push({ name: "ref", type: "string", required: false })
   writeFileSync(join(dir, "schema/widgets.json"), JSON.stringify(spec))

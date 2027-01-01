@@ -1,0 +1,1 @@
+The example labels are provided under the same MIT or Apache-2.0 terms as this repository.

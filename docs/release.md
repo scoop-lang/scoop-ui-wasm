@@ -39,4 +39,15 @@ gh run list -w release.yml -L 1
 python3 scripts/verify-bindings.py
 ```
 
-不带 `--candidates` 时不会创建本地 registry 或写入来源覆盖。检查输出的坐标、公共来源和 SHA-256，确认两个入口均通过。npm 工具另行规划，见 [npm 工具设计](js-binding-npm.md)。
+不带 `--candidates` 时不会创建本地 registry 或写入来源覆盖。检查输出的坐标、公共来源和 SHA-256，确认两个入口均通过。三个绑定库的 `0.1.0` 已发布。
+
+## npm 工具候选包
+
+[release-js.yml](../.github/workflows/release-js.yml) 在 PR、合入 main 和手动运行时使用 Linux runner。工作流安装 `scoop-bundle 0.3.0`，打包两个作者工具，在仓库外验证生成的业务包，并在无 Scoop 的独立任务中执行 Node 和 Vite 测试。该工作流只有读取权限，不上传 npm，也不需要 npm 凭据。
+
+```sh
+gh run list --workflow release-js.yml --branch main --status success
+gh run download "$RUN_ID" --name npm-tool-candidates --dir target/npm-tools
+```
+
+下载前将 `RUN_ID` 设为目标 main 提交对应的成功运行编号。`artifacts.json` 记录文件名和 SHA-256。见[本地安装与构建](../js-binding/README.md#安装作者工具候选包)。正式 npm 发布流程留待单独启用。

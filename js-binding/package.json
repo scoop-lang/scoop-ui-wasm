@@ -3,11 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "imports": {
+    "#generator": "./packages/generator/index.mjs"
+  },
   "bin": {
     "scoop-js": "packages/generator/cli.mjs",
     "scoop-ui-js": "packages/ui-generator/cli.mjs"
   },
   "scripts": {
+    "pack:tools": "node scripts/pack-tools.mjs",
+    "test:tools": "node scripts/test-tools.mjs",
     "build": "npm run build:wasm && npm run generate:react",
     "build:wasm": "node scripts/build.mjs",
     "generate:react": "node packages/ui-generator/cli.mjs generate react --from dist/widgets",

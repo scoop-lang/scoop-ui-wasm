@@ -2,13 +2,13 @@
 
 本文以 [scoop-ui-wasm 的 ccaa30d 提交](https://github.com/scoop-lang/scoop-ui-wasm/tree/ccaa30d0b45d0379608d21c848d130032feebc5f/js-binding) 为基线。只支持 `wasm32-unknown-wasmgc` 目标，CI 和发布使用 GitHub 托管的 Linux runner。
 
-**当前先发布三个 Scoop Cone，各自从 `0.1.0` 开始。** [发布操作说明](release.md) 记录实际流程。下一阶段再发布两个 npm 开发工具，供库作者把 Scoop 方法和 UI 组件打成 npm 包。这两个阶段合称 A 批，完成后再考虑 B 批官方组件库。
+**三个 Scoop Cone 的 `0.1.0` 已在公共 registry 发布。** [发布操作说明](release.md) 记录实际流程。两个 npm 开发工具已提供 Linux CI 验证的候选包，供库作者把 Scoop 方法和 UI 组件打成 npm 包，尚未公开发布。B 批官方预编译控件留待单独评估。
 
-下一阶段参见 [npm 工具设计与实施计划](js-binding-npm.md)。每个最终可执行入口的依赖收集、完整 `.web`、资源索引和随包材料由 Scoop Bundle 负责。npm 工具负责绑定、类型、框架入口、`assets.json` 和 npm 发布。本文后续的 npm 命令是目标用法，当前可用的仓库内工具见 [js-binding README](../js-binding/README.md)。
+[工具设计与实施计划](js-binding-npm.md) 记录 Scoop Bundle 0.3.x 的对接方式。每个最终可执行入口的依赖收集、完整 `.web`、资源索引和随包材料由 Bundle 负责。npm 工具负责绑定、类型、框架入口、`assets.json` 和 npm 包组装。本文后续从 npm registry 安装的命令是目标用法，当前请按 [js-binding README](../js-binding/README.md) 安装 tarball。
 
 库作者负责生成、测试和发布成品。前端开发者安装成品和所选框架，浏览器应用还要部署成品内的 Wasm、字体等资源。前端项目无需安装 Scoop、LSP 或 Emscripten。
 
-**待定事项**包括 npm 组织及发布权限、首发工具的名称、第二批官方控件的范围与字体策略。npm 包名称与版本均为提案。现有实现可在 [Orbit Press](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/) 和[组件实验室](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/#lab) 体验。
+**待定事项**包括 npm 组织及发布权限、第二批官方控件的范围与字体策略。npm 包名称与版本以最终发布记录为准。现有实现可在 [Orbit Press](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/) 和[组件实验室](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/#lab) 体验。
 
 ## 阅读导航
 

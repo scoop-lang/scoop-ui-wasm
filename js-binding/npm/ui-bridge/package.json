@@ -1,0 +1,35 @@
+{
+  "name": "@scoop-lang/ui-bridge",
+  "version": "0.1.0",
+  "description": "Generate DOM and React components for Scoop UI Wasm GC libraries",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "bin": {
+    "scoop-ui-js": "packages/ui-generator/cli.mjs"
+  },
+  "imports": {
+    "#generator": "@scoop-lang/js-bridge/generator"
+  },
+  "files": [
+    "packages/ui-generator",
+    "packages/dom",
+    "packages/react",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "README.md"
+  ],
+  "dependencies": {
+    "@scoop-lang/js-bridge": "0.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scoop-lang/scoop-ui-wasm.git",
+    "directory": "js-binding/npm/ui-bridge"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

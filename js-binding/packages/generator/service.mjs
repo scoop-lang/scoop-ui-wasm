@@ -1,8 +1,7 @@
-import { join } from "node:path"
-import { buildWeb, contract, copy, json, root, write } from "./project.mjs"
+import { contract, runtime, text } from "./core.mjs"
 import { Values, encode, fields, ts, providerImports, invocation } from "./surface.mjs"
 
-export function buildService(config, surface, exports) {
+export function planService(surface, exports) {
   const values = new Values(surface)
   const methods = exports.map(({ name, label, method }) => ({
     name,
@@ -13,7 +12,7 @@ export function buildService(config, surface, exports) {
     })),
     result: values.type(method.result, label + " return", true),
   }))
-  const schema = { contract: contract(methods), methods }
+  const schema = { schema: 1, contract: contract(methods), methods }
   const cases = methods
     .map((m, i) => {
       const call = invocation(exports[i], i, m.inputs)
@@ -46,22 +45,23 @@ fun main(args: Array<String>): Int = try {
     1
 }
 `
-  buildWeb(config, "service", entry)
-  const out = config.out
-  json(join(out, "schema.json"), schema)
-  copy(join(out, "runtime"), join(root, "packages/runtime"), ["session.mjs", "value.mjs", "client.mjs"])
-  write(
-    join(out, "index.mjs"),
+  const files = new Map([["schema.json", text(schema)]])
+  for (const file of ["session.mjs", "value.mjs", "client.mjs"])
+    files.set("runtime/" + file, runtime(file))
+  files.set(
+    "index.mjs",
     `import {client} from "./runtime/client.mjs"
+import {loadEntry} from "./runtime/session.mjs"
 const api=${JSON.stringify(schema)}
 export function createClient(options={}) {
-  return client(api, async () => (await import(options.entry ?? new URL("./service.web/app.mjs", import.meta.url))).default)
+  return client(api, () => loadEntry(options.entry,"./service.web/app.mjs",import.meta.url))
 }
 `,
   )
-  write(
-    join(out, "index.d.mts"),
-    `export interface Client {
+  files.set(
+    "index.d.mts",
+    `export declare const entryPath: string
+export interface Client {
   close(): void
   readonly done: Promise<void>
 ${methods.map((m) => "  " + m.name + "(args" + (m.inputs.some((x) => x.required) ? "" : "?") + ": { " + fields(m.inputs) + " }): Promise<" + ts(m.result) + ">").join("\n")}
@@ -69,11 +69,14 @@ ${methods.map((m) => "  " + m.name + "(args" + (m.inputs.some((x) => x.required)
 export declare function createClient(options?: {entry?:string | URL}): Promise<Client>
 `,
   )
-  json(join(out, "package.json"), {
-    name: "@generated/" + config.provider.split(":")[1],
-    version: config.provider.split(":")[2],
-    type: "module",
-    exports: { ".": { types: "./index.d.mts", import: "./index.mjs" } },
-  })
-  return schema
+  return {
+    id: "service",
+    source: entry,
+    schema,
+    files,
+    dependencies: {},
+    resources: [],
+    module: "index",
+    description: "schema.json",
+  }
 }

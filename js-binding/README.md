@@ -6,18 +6,89 @@
 
 ## Scoop registry 依赖
 
-只有导出方法的业务库需要声明标记注解。示例工作区通过带版本的 path 联调。在外部项目的 `Cone.toml` 中可直接使用 registry 坐标。
+业务库只需为导出标记添加下面的依赖。仓库示例和外部工程都从公共 registry 解析。UI 业务代码还需声明自己导入的 UI 库。
 
 ```toml
 [dependencies]
-"scoop:scoop.js" = "0.1.0"
+"scoop:scoop.js" = "=0.1.0"
 ```
 
 - [scoop.js](src/scoop.js/README.md) 提供 `@JsExport`，与框架无关。
 - [scoop.js.runtime](src/scoop.js.runtime/README.md) 为可执行入口提供通道、编解码和无窗口服务。链接需要 Emscripten。
 - [scoop.ui.wasm.bridge](src/scoop.ui.wasm.bridge/README.md) 为组件入口提供挂载、编辑确认和事件派发。
 
-三个 Cone 均从 `0.1.0` 开始。当前仓库中的 CLI 仍使用工作树模板和运行库。参阅 [JavaScript 绑定发布方案](../docs/js-binding-release.md) 和 [npm 工具设计](../docs/js-binding-npm.md)，了解后续的独立安装与 Bundle 集成计划。
+这三个 Cone 已发布 `0.1.0`。生成器为最终入口添加 runtime 或 UI bridge。作者工具的候选版本可以在仓库外独立安装，尚未发布到 npm。参见[发布方案](../docs/js-binding-release.md)和 [Bundle 接口](../docs/js-binding-npm.md)。
+
+## 安装作者工具候选包
+
+需要 Node.js 22.14 以上、版本一致的 Scoop、PM 和 LSP、Wasm GC target、Emscripten 及 Scoop Bundle 0.3.x。CI 使用 Node.js 26。用以下命令在仓库内生成 tarball，也可直接下载 [npm candidates 工作流](https://github.com/scoop-lang/scoop-ui-wasm/actions/workflows/release-js.yml) 的 `npm-tool-candidates` 并解压。
+
+```sh
+cd js-binding
+scoop install scoop:scoop-bundle:0.3.0
+npm ci --ignore-scripts
+npm run pack:tools
+```
+
+把 `target/npm-tools/` 中的两个 tarball 放入业务项目的 `tools/`。以下命令在业务项目的 npm 根目录执行。只做普通 JS SDK 时安装第一份即可。UI 工具精确依赖同版本通用工具，在本地一起安装。
+
+```sh
+npm install --save-dev --ignore-scripts ./tools/scoop-lang-js-bridge-0.1.0.tgz \
+  ./tools/scoop-lang-ui-bridge-0.1.0.tgz
+npm exec -- scoop-js inspect --project ./scores
+npm exec -- scoop-js build --project ./scores --out ./dist/scores
+npm exec -- scoop-ui-js build --project ./widgets --out ./dist/widgets
+npm exec -- scoop-ui-js generate react --from ./dist/widgets
+npm pack ./dist/widgets --ignore-scripts
+```
+
+- `--project` 指向单个 library Cone。`--work-dir` 指定独立的可写构建目录。已有的 `Cone.lock` 会按锁使用。未带锁的库使用工作目录内的锁。依赖准备好后可以传 `--offline`。`--dev-cones` 只用于显式指定本地 bridge 开发目录，产物限私有包。
+- 混合库使用 `scoop-ui-js` 一次生成 `/dom` 和 `/api`。可按入口指定 `--bundle-config widgets=./ui.toml --bundle-config service=./api.toml`。`--resource` 只追加到 UI 入口。见[混合库示例](tests/fixtures/mixed)。
+- 每个最终入口链接一次，再由 Bundle 打包已有结果。`binding.json` 记录实际版本和接口摘要，`assets.json` 记录每个入口的部署文件和校验值。输出目录会整体更新，须指定新目录或同一提供方先前生成的目录。请把自有文件放在输出目录之外。
+- 生成 React 入口只需 Node。已安装的组件包可用 `npm exec -- scoop-ui-js generate react --from node_modules/@acme/widgets --out dist/widgets-react` 生成独立适配包。它精确依赖原组件包，复用原有 Wasm 和 `/assets`。包内 React 入口使用可选 peer，独立适配包要求 React 18 或 19。
+- 自定义生成流程可导入 [`@scoop-lang/js-bridge/generator`](packages/generator/index.d.mts)。[调用示例](../docs/js-binding-npm.md#21-通用接口)展示了普通服务的完整构建过程。
+
+### 生成可分发的业务包
+
+默认输出 `private: true` 的本地包。向 `build` 或独立 React 生成命令传入 `--npm-manifest publishing/package.json`，并在清单同一目录准备 `README.md` 和 `LICENSE`。下面的清单适用于另外传入 `--resource ./fonts/Regular.ttf`、许可文件为 `publishing/OFL.txt` 的例子。
+
+```json
+{
+  "name": "@acme/widgets",
+  "version": "1.0.0",
+  "description": "Review widgets for WebAssembly GC",
+  "license": "MIT",
+  "scoopNotices": { "widgets.web/Regular.ttf": "OFL.txt" }
+}
+```
+
+推荐把库资源和许可写入 Cone 的 `[tool.bundle]`。额外资源用 `scoopNotices` 将**包内路径**映射到清单旁的许可文件，生成器会将其收录到 `licenses/`。无额外映射时可省略该字段。清单不接受脚本、依赖或导出覆盖。工具只生成本地目录，不执行上传。
+
+### 在浏览器站点部署
+
+先在 Node 构建步骤中运行以下代码。省略 `entries` 会部署全部入口，混合包可选 `["widgets", "service"]`。
+
+```js
+import { copyAssets } from "@acme/widgets/assets"
+await copyAssets({ publicDir: "public", entries: ["widgets"] })
+```
+
+`copyAssets` 按包名、版本和内容摘要生成独立目录，校验文件完整性，返回入口的相对 URL。Vite 组件在浏览器端按站点基础路径加载，示例支持 `/` 和 `/shop/`。
+
+```tsx
+import { useState } from "react"
+import { Rating, entryPath } from "@acme/widgets/react"
+
+const entry = typeof document === "undefined" ? undefined
+  : new URL(entryPath, new URL(import.meta.env.BASE_URL, document.baseURI))
+
+export function Preview() {
+  const [value, setValue] = useState(4)
+  return <Rating value={value} onChange={setValue} entry={entry} style={{ width: 200, height: 40 }} />
+}
+```
+
+混合包服务从 `@acme/widgets/api` 导入 `entryPath` 和 `createClient`，将同样计算出的 URL 传给 `createClient({ entry })`。Node 可直接加载包内文件。见[完整消费工程](tests/consumer)。
 
 ## 本地运行 Orbit Press
 
@@ -25,6 +96,7 @@
 
 ```sh
 cd js-binding
+scoop install scoop:scoop-bundle:0.3.0
 npm ci --ignore-scripts
 npm run build:wasm
 npm run demo
@@ -136,6 +208,9 @@ await widget.done
 # 需要时安装 Chromium，或设置 CHROME_PATH 指向本机 Chrome
 npx playwright-core install --only-shell chromium
 STRESS=1 npm run ci
+npm run pack:tools
+npm run test:tools
+(cd tests/consumer && npm ci --ignore-scripts && node verify.mjs ../../target/npm-products)
 # 可选，比较原生 DOM 和 React 各挂载 1、4、16 个组件的开销
 BENCH=1 npm run test:browser
 ```

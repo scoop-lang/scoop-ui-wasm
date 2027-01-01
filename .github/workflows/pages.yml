@@ -80,6 +80,8 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: js-binding/package-lock.json
+      - name: Install Scoop Bundle for the Web entries
+        run: scoop install scoop:scoop-bundle:0.3.0
       - name: Check the Scoop providers and build the packages
         env:
           SCOOP_JS_REPORT: "1"
@@ -124,7 +126,7 @@ jobs:
           npx playwright-core install --only-shell chromium
           npm run demo
           npm run typecheck
-          node --test tests/generator.test.mjs tests/package.test.mjs
+          node --test tests/generator.test.mjs tests/package.test.mjs tests/assets.test.mjs
           npm run test:browser
       - name: Save the tested orbit-press site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

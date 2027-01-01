@@ -1,98 +1,205 @@
-import { mkdirSync, readFileSync, writeFileSync, symlinkSync, rmSync, copyFileSync } from "node:fs"
-import { spawnSync } from "node:child_process"
-import { resolve, join, dirname, relative } from "node:path"
-import { fileURLToPath } from "node:url"
-import { createHash } from "node:crypto"
-import { parse } from "smol-toml"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  lstatSync,
+  readdirSync,
+  unlinkSync,
+  symlinkSync,
+} from "node:fs"
+import { resolve, join, dirname, relative, sep, isAbsolute } from "node:path"
+import { parse, stringify } from "smol-toml"
+import { abi, compatible, run, target, write } from "./core.mjs"
 
-export const target = "wasm32-unknown-wasmgc"
-export const root = fileURLToPath(new URL("../../", import.meta.url))
-const quote = JSON.stringify
-export const contract = (data) => createHash("sha256").update(quote(data)).digest("hex").slice(0, 24)
-export function write(path, text) {
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, text)
+export { target }
+const registry = "https://registry.scoop-lang.org/"
+
+function pathFromPM(value) {
+  if (typeof value === "string") return value
+  const buffer = Buffer.from(value.bytes, "base64")
+  if (value.encoding === "UnixBytes") return buffer.toString()
+  if (value.encoding === "WindowsWide") return buffer.toString("utf16le")
+  throw Error("Unsupported PM path encoding " + value.encoding)
 }
-export function json(path, data) {
-  write(path, JSON.stringify(data, null, 2) + "\n")
+
+export function contains(parent, child) {
+  const path = relative(parent, child)
+  return path === "" || (path !== ".." && !path.startsWith(".." + sep) && !isAbsolute(path))
 }
-export function copy(dir, source, files) {
-  mkdirSync(dir, { recursive: true })
-  for (const name of files) copyFileSync(join(source, name), join(dir, name))
+
+function physical(dir) {
+  if (existsSync(dir)) return realpathSync(dir)
+  const parent = dirname(dir)
+  return join(physical(parent), relative(parent, dir))
 }
-function run(cmd, args) {
-  const { status, error, stdout, stderr } = spawnSync(cmd, args, {
-    encoding: "utf8",
-    maxBuffer: 128 * 1024 * 1024,
-  })
-  if (error) throw error
-  if (status !== 0) throw Error([cmd, ...args].join(" ") + "\n" + (stderr || stdout).slice(-6000))
-  return { stdout, stderr }
-}
-function manifest(name, dependencies) {
-  return [
-    "schema = 1",
-    "[cone]",
-    'group = "bindings"',
-    "name = " + quote(name),
-    'kind = "executable"',
-    'version = "0.1.0"',
-    'supported-targets = ["' + target + '"]',
-    "[dependencies]",
-    ...dependencies,
-    "",
-  ].join("\n")
-}
-function dependency(project, dir) {
-  const { cone } = parse(readFileSync(join(project, "Cone.toml"), "utf8"))
-  return (
-    quote(cone.group + ":" + cone.name) +
-    " = { version = " +
-    quote(cone.version) +
-    ", path = " +
-    quote(relative(dir, project)) +
-    " }"
+
+export function openProvider(options = {}) {
+  const selected = resolve(options.project ?? ".")
+  const info = JSON.parse(run("scoop", ["pm", "members", selected, "--json"]))
+  const members = info.members.filter((m) => m.selected)
+  if (members.length !== 1 || members[0].kind !== "library")
+    throw Error("Select a single library Cone with --project <member directory>")
+  const root = realpathSync(pathFromPM(info.root))
+  const project = realpathSync(resolve(root, members[0].path))
+  const provider = members[0].coordinate
+  const work = physical(resolve(options.workDir ?? join(project, "target/js-binding")))
+  const out = resolve(options.out ?? join(project, "dist"))
+  const dest = physical(out)
+  if (
+    contains(work, dest) ||
+    contains(dest, work) ||
+    contains(dest, project) ||
+    contains(work, project) ||
+    work.split(sep).includes("node_modules")
   )
+    throw Error("Keep the provider, working directory and output separate")
+  const lock = join(root, "Cone.lock")
+  const locked = existsSync(lock)
+  const config = {
+    ...options,
+    project,
+    provider,
+    work,
+    out,
+    cache: join(work, "cache"),
+    lock: locked ? lock : join(work, "provider.lock"),
+    locked,
+    flags: ["--target", target, ...(options.offline ? ["--offline"] : [])],
+  }
+  mkdirSync(work, { recursive: true })
+  const marker = join(work, ".scoop-js-provider")
+  if (
+    existsSync(marker)
+      ? readFileSync(marker, "utf8") !== provider.split(":").slice(0, 2).join(":")
+      : options.workDir && readdirSync(work).length
+  )
+    throw Error("Choose an empty --work-dir or reuse this provider's work directory")
+  if (!existsSync(marker)) write(marker, provider.split(":").slice(0, 2).join(":"))
+  return config
 }
 
 export function projectOptions(project, out) {
-  project = resolve(project)
-  const { cone } = parse(readFileSync(join(project, "Cone.toml"), "utf8"))
-  if (cone.kind !== "library") throw Error("The binding provider must be a library Cone")
-  const work = resolve(project, "target/js-binding")
-  const cache = resolve(root, "target/cache")
-  const provider = [cone.group, cone.name, cone.version].join(":")
-  return { project, provider, work, cache, out: resolve(out ?? join(project, "dist")) }
+  return openProvider({ project, out })
 }
 
-// A consumer of the exact .slib sees the same public surface without loading the UI source tree.
-export function inspect(config, { source = false, packageName } = {}) {
-  const { project, work, provider, cache } = config
+export function manifest(name, dependencies) {
+  return stringify({
+    schema: 1,
+    cone: {
+      group: "bindings",
+      name,
+      kind: "executable",
+      version: "0.1.0",
+      "supported-targets": [target],
+    },
+    dependencies,
+  })
+}
+
+export function providerDep(config, dir) {
+  const [group, name, version] = config.provider.split(":")
+  return { [group + ":" + name]: { version: "=" + version, path: relative(dir, config.project) } }
+}
+
+// Lock paths are relative to the file, including when an alternate provider lock is used.
+export function graph(file, root) {
+  const data = parse(readFileSync(file, "utf8"))
+  const selected = data.resolutions.find(
+    (r) => r.target === target && r.purpose === "production" && r["root-coordinate"] === root,
+  )
+  if (!selected) throw Error("Missing production lock for " + root + " on " + target)
+  const nodes = new Map()
+  for (const { coordinate, source } of selected.nodes) {
+    const [group, name, version] = coordinate.split(":")
+    const key = group + ":" + name
+    const kind = source.kind
+    const identity =
+      kind === "path" || kind === "artifact"
+        ? realpathSync(resolve(dirname(file), source.path))
+        : JSON.stringify(source, Object.keys(source).sort())
+    if (nodes.has(key)) throw Error("Multiple resolutions for " + key)
+    nodes.set(key, { coordinate, version, identity, kind, source })
+  }
+  return nodes
+}
+
+export function compareGraphs(provider, linked, entry) {
+  for (const [key, node] of provider) {
+    const actual = linked.get(key)
+    if (
+      !actual ||
+      node.coordinate !== actual.coordinate ||
+      node.kind !== actual.kind ||
+      node.identity !== actual.identity
+    )
+      throw Error(
+        `${entry}: ${node.coordinate} (${node.kind}) resolves as ${actual?.coordinate ?? "missing"} (${actual?.kind ?? "unknown"}). Match the provider and entry versions and sources.`,
+      )
+  }
+}
+
+export function official(config, nodes, name) {
+  const key = "scoop:" + name
+  const node = nodes.get(key)
+  const dev = config.devCones && realpathSync(join(config.devCones, name))
+  if (
+    node &&
+    ((node.kind === "registry" && node.source.registry === registry) ||
+      (dev && node.kind === "path" && node.identity === dev))
+  )
+    return node.coordinate
+  throw Error("Expected " + key + " from the official registry or explicit --dev-cones")
+}
+
+export function record(config, dir, flags, kind, root) {
+  const result = JSON.parse(
+    run("scoop", [
+      "build",
+      dir,
+      ...config.flags,
+      "--release",
+      "--locked",
+      "--cache-dir",
+      config.cache,
+      "--target-dir",
+      join(config.work, "target"),
+      "--result-json",
+      ...flags,
+    ]),
+  )
+  const c = result.root?.coordinate
+  if (
+    result.schema !== 2 ||
+    result.kind !== kind ||
+    result.profile !== "release" ||
+    result.target !== target ||
+    [c?.group, c?.name, c?.version].join(":") !== root
+  )
+    throw Error("Unexpected Scoop build record for " + root)
+  return result
+}
+
+export function inspect(config, { source = config.source, packageName = config.packageName } = {}) {
+  const { project, work, provider, lock, flags } = config
+  run("scoop", [
+    "pm",
+    "resolve",
+    project,
+    ...flags,
+    "--lockfile",
+    lock,
+    ...(config.locked ? ["--locked"] : []),
+  ])
+  const nodes = graph(lock, provider)
+  compatible(official(config, nodes, "scoop.js"), "scoop:scoop.js", abi.marker)
   const dir = join(work, source ? "source" : "artifact")
   const file = join(dir, "src/main.scoop")
   write(file, "package bindings.inspect\n")
   const args = ["--target", target]
-  if (source) write(join(dir, "Cone.toml"), manifest("inspect", [dependency(project, dir)]))
-  else {
-    const result = run("scoop", [
-      "build",
-      project,
-      ...args,
-      "--emit-slib",
-      "--release",
-      "--cache-dir",
-      cache,
-      "--lockfile",
-      join(work, "provider.lock"),
-      "--message-format",
-      "json",
-    ])
-    const artifact = (result.stderr + "\n" + result.stdout)
-      .split("\n")
-      .filter((x) => x.startsWith("{"))
-      .map((x) => JSON.parse(x))
-      .find((x) => x.kind === "artifact" && x.schema === 2)
-    if (!artifact) throw Error("Scoop did not return an artifact build record")
+  let deps = providerDep(config, dir)
+  if (!source) {
+    const artifact = record(config, project, ["--emit-slib", "--lockfile", lock], "artifact", provider)
     const search = join(dir, "dependencies")
     mkdirSync(search, { recursive: true })
     for (const {
@@ -102,50 +209,49 @@ export function inspect(config, { source = false, packageName } = {}) {
       if (group === "scoop" && name === "scoop.core") continue
       const link = join(search, group, name, version, "cone.slib")
       mkdirSync(dirname(link), { recursive: true })
-      rmSync(link, { force: true })
+      const old = lstatSync(link, { throwIfNoEntry: false })
+      if (old?.isSymbolicLink()) unlinkSync(link)
       symlinkSync(resolve(path), link)
     }
     const { group, name, version } = artifact.root.coordinate
-    write(
-      join(dir, "Cone.toml"),
-      manifest("inspect", [
-        quote(group + ":" + name) +
-          " = {version=" +
-          quote("=" + version) +
-          ", artifact=" +
-          quote(artifact.output) +
-          "}",
-      ]),
-    )
+    deps = { [group + ":" + name]: { version: "=" + version, artifact: artifact.output } }
     args.push("--cone-path", search)
   }
-  run("scoop", ["pm", "resolve", dir, ...args, ...(source ? [] : ["--offline"])])
+  write(join(dir, "Cone.toml"), manifest("inspect", deps))
+  run("scoop", ["pm", "resolve", dir, ...args, ...(!source || config.offline ? ["--offline"] : [])])
+  if (source) compareGraphs(nodes, graph(join(dir, "Cone.lock"), "bindings:inspect:0.1.0"), "source")
   function members(extra) {
-    const { stdout } = run("scoop-lsp", [
-      "query",
-      "members",
-      file,
-      "--project",
-      dir,
-      ...args,
-      "--provider",
-      provider,
-      "--purpose",
-      "production",
-      "--format",
-      "json",
-      ...extra,
-    ])
-    const { schema, status, result, diagnostics } = JSON.parse(stdout)
+    const { schema, status, result, diagnostics } = JSON.parse(
+      run("scoop-lsp", [
+        "query",
+        "members",
+        file,
+        "--project",
+        dir,
+        ...args,
+        "--provider",
+        provider,
+        "--purpose",
+        "production",
+        "--format",
+        "json",
+        ...extra,
+      ]),
+    )
     if (
       schema !== 2 ||
       status !== "ok" ||
-      result.schema !== 1 ||
+      result?.schema !== 1 ||
       result.provider !== provider ||
       result.target !== target
     )
       throw Error(
-        "Cannot inspect " + provider + " (" + status + ") " + quote(diagnostics).slice(0, 1300),
+        "Cannot inspect " +
+          provider +
+          " (" +
+          status +
+          ") " +
+          JSON.stringify(diagnostics)?.slice(0, 1300),
       )
     return result.items
   }
@@ -155,38 +261,15 @@ export function inspect(config, { source = false, packageName } = {}) {
     for (const c of candidates) if (c.type?.declaration) types.set(c.type.declaration.id, c)
   return {
     provider,
+    nodes,
     items,
     type(t) {
       if (!types.has(t.declaration.id)) {
-        const [item] = members(["--type", quote(t)])
+        const [item] = members(["--type", JSON.stringify(t)])
         if (item.candidates.length !== 1) throw Error("Cannot resolve " + t.path.join("."))
         types.set(t.declaration.id, item.candidates[0])
       }
       return types.get(t.declaration.id)
     },
   }
-}
-
-export function buildWeb(config, name, entry, { libraries = [], extra = [], resources = [] } = {}) {
-  const { project, work, out, cache } = config
-  const dir = join(work, name)
-  const deps = [project, join(root, "src/scoop.js.runtime"), ...libraries].map((lib) =>
-    dependency(lib, dir),
-  )
-  deps.push('"scoop:scoop.json" = "0.2.0"', ...extra)
-  write(join(dir, "Cone.toml"), manifest(name, deps))
-  write(join(dir, "src/main.scoop"), entry)
-  console.log(name + ": " + Buffer.byteLength(entry) + " bytes of generated Scoop")
-  mkdirSync(out, { recursive: true })
-  const flags = ["--target", target, "--release", "--cache-dir", cache]
-  run("scoop", ["check", dir, ...flags])
-  run("scoop", [
-    "build",
-    dir,
-    ...flags,
-    "--locked",
-    ...resources.flatMap((file) => ["--web-resource", resolve(file)]),
-    "-o",
-    join(out, name + ".web"),
-  ])
 }

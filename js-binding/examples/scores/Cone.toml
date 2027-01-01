@@ -6,4 +6,4 @@ version = "0.1.0"
 kind = "library"
 supported-targets = ["wasm32-unknown-wasmgc"]
 [dependencies]
-"scoop:scoop.js" = { version = "0.1.0", path = "../../src/scoop.js" }
+"scoop:scoop.js" = "=0.1.0"
