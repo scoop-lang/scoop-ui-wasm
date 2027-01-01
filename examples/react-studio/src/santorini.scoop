@@ -1,0 +1,193 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.math.*
+
+internal fun Plate.santorini(model: Poster) {
+    // The islands, sea and glints are behind the two churches.
+    polygon(
+        p.far,
+        [0, 296, 121, 270, 210, 310, 265, 308, 311, 324, 352, 335, 415, 343, 425, 353, 0, 353]
+    )
+    polygon(
+        p.mid,
+        [389, 354, 429, 346, 463, 319, 484, 316, 500, 307, 542, 288, 569, 283, 600, 270, 600, 356]
+    )
+    polygon(p.deep, [518, 356, 544, 330, 600, 301, 600, 356])
+    polygon(
+        p.paper,
+        [
+            463,
+            319,
+            484,
+            314,
+            486,
+            311,
+            492,
+            311,
+            492,
+            308,
+            500,
+            307,
+            517,
+            299,
+            537,
+            290,
+            537,
+            287,
+            545,
+            287,
+            545,
+            283,
+            566,
+            280,
+            566,
+            277,
+            583,
+            277,
+            600,
+            270,
+            600,
+            282,
+            533,
+            295,
+            495,
+            312
+        ]
+    )
+    wash(353.0, 448.0, p.far, p.mid)
+    wash(448.0, 648.0, p.mid, p.ink)
+    line(0.0, 354.0, 600.0, 354.0, p.paper, 2.0)
+    for (i in 0..140) {
+        val y = 356.0 + noise() * 288.0
+        val x = 100.0 + noise() * 500.0
+        val ink = if (i % 3 == 0) p.paper else p.deep
+        line(x, y, x + noise() * 89.0, y, ink.withAlpha(0.49), noise() * 2.4 + 0.6)
+    }
+    for (_ in 0..66) {
+        val y = 357.0 + noise() * 198.0
+        val x = model.x * 6.0 + (noise() - 0.5) * (140.0 - (y - 357.0) * 0.42)
+        line(x, y, x + noise() * 41.0, y, p.paper.withAlpha(0.88), 0.8 + noise() * 2.3)
+    }
+    if (model.foreground) Plate(c, p).sailboat(449.0, 487.0)
+    chapel()
+    village()
+}
+
+private fun Plate.arch(x: Double, y: Double, width: Double, height: Double, ink: Color) {
+    val r = width * 0.5
+    c.drawCircle(Point(x + r, y + r), r, Paint(ink))
+    c.drawRect(Rect(x, y + r - 0.5, width, height - r + 0.5), Paint(ink))
+}
+
+private fun Plate.cross(x: Double, y: Double, scale: Double) {
+    line(x, y, x, y - 37.0 * scale, p.ink, 5.0 * scale)
+    line(x - 11.0 * scale, y - 25.0 * scale, x + 11.0 * scale, y - 25.0 * scale, p.ink, 5.0 * scale)
+}
+
+private fun Plate.chapel() {
+    // Bell tower and its cast shadow.
+    polygon(p.far, [197, 356, 240, 325, 274, 335, 274, 464, 221, 476])
+    arch(207.0, 317.0, 65.0, 151.0, p.far)
+    arch(234.0, 313.0, 63.0, 167.0, p.paper)
+    cross(265.0, 314.0, 0.66)
+    arch(249.0, 333.0, 33.0, 53.0, p.deep)
+    arch(255.0, 337.0, 27.0, 49.0, p.mid)
+    line(266.0, 334.0, 266.0, 354.0, p.ink, 2.0)
+    polygon(p.ink, [256, 369, 260, 363, 261, 354, 265, 351, 271, 354, 272, 363, 276, 369])
+    c.drawCircle(Point(266.0, 370.0), 3.5, Paint(p.ink))
+    c.drawRect(Rect(231.0, 385.0, 70.0, 8.0), Paint(p.paper))
+    c.drawRect(Rect(234.0, 393.0, 63.0, 5.0), Paint(p.far))
+
+    // Cobalt cupola. The highlight is a second, narrower elliptical segment.
+    val wall = p.paper
+    cross(133.0, 220.0, 1.0)
+    c.drawOval(Rect(42.0, 213.0, 182.0, 198.0), Paint(p.deep))
+    c.drawOval(Rect(95.0, 213.0, 129.0, 198.0), Paint(p.mid))
+    c.drawOval(Rect(126.0, 213.0, 84.0, 190.0), Paint(p.far))
+    c.drawOval(Rect(124.0, 214.0, 57.0, 199.0), Paint(p.mid))
+    line(126.0, 212.0, 141.0, 212.0, p.deep, 7.0)
+    c.drawRect(Rect(44.0, 308.0, 178.0, 170.0), Paint(wall))
+    polygon(p.far, [44, 307, 123, 308, 123, 460, 42, 461])
+    polygon(p.deep, [44, 308, 81, 307, 81, 459, 44, 459])
+    polygon(p.mid, [41, 311, 222, 313, 222, 324, 117, 330, 42, 325])
+    c.drawRoundRect(Rect(35.0, 303.0, 197.0, 13.0), 5.0, 5.0, Paint(wall))
+    c.drawRoundRect(Rect(35.0, 303.0, 85.0, 13.0), 4.0, 4.0, Paint(p.far))
+    for (i in 0..3) {
+        val x = 53.0 + i.toDouble() * 43.0
+        arch(x, 345.0, 19.0, 48.0, p.ink)
+        arch(x + 4.0, 349.0, 15.0, 44.0, p.deep)
+    }
+    polygon(
+        p.far,
+        [0, 373, 41, 397, 80, 424, 109, 436, 212, 411, 267, 432, 287, 475, 287, 535, 0, 535]
+    )
+    arch(97.0, 391.0, 174.0, 150.0, wall)
+    arch(123.0, 403.0, 134.0, 154.0, p.far)
+    arch(135.0, 411.0, 126.0, 132.0, wall)
+    arch(170.0, 452.0, 56.0, 99.0, p.ink)
+    arch(180.0, 459.0, 46.0, 94.0, p.deep)
+    line(204.0, 461.0, 204.0, 536.0, p.ink, 2.0)
+    c.drawCircle(Point(184.0, 433.0), 10.0, Paint(p.deep))
+}
+
+private fun Plate.village() {
+    polygon(p.far, [0, 403, 64, 391, 134, 438, 134, 555, 0, 609])
+    polygon(p.paper, [0, 434, 134, 435, 134, 575, 0, 599])
+    polygon(p.deep, [0, 443, 134, 444, 134, 456, 0, 473])
+    line(0.0, 436.0, 136.0, 436.0, p.paper, 14.0)
+    arch(47.0, 476.0, 41.0, 76.0, p.mid)
+    polygon(p.deep, [276, 461, 349, 480, 349, 587, 268, 565])
+    polygon(p.far, [242, 460, 300, 447, 350, 471, 350, 485, 242, 473])
+    polygon(p.paper, [307, 469, 387, 478, 387, 586, 307, 592])
+    polygon(p.far, [244, 460, 307, 469, 307, 592, 244, 580])
+    polygon(p.mid, [243, 470, 388, 482, 387, 490, 244, 483])
+    line(306.0, 469.0, 387.0, 478.0, p.paper, 11.0)
+    arch(330.0, 500.0, 30.0, 48.0, p.deep)
+    polygon(p.far, [0, 561, 183, 521, 283, 532, 448, 528, 600, 581, 600, 660, 0, 660])
+    polygon(p.paper, [260, 549, 436, 529, 463, 550, 263, 583])
+    polygon(p.deep, [260, 582, 463, 550, 463, 613, 399, 622, 255, 641])
+    polygon(p.paper, [463, 550, 600, 594, 600, 660, 463, 660])
+    for (i in 0..7) {
+        val x = 170.0 + i.toDouble() * 22.0
+        val y = 533.0 + i.toDouble() * 15.0
+        c.drawRect(Rect(x - 100.0, y, 174.0, 40.0), Paint(p.mid))
+        line(x - 8.0, y, x + 76.0, y, p.paper, 7.0)
+    }
+    polygon(p.paper, [0, 568, 139, 529, 324, 638, 324, 656, 0, 656])
+    polygon(p.far, [0, 588, 124, 553, 278, 653, 0, 653])
+    // Bougainvillea along the terrace.
+    for (i in 0..96) {
+        val x = noise() * 208.0
+        val y = 504.0 + x * 0.61 + noise() * 85.0
+        c.drawCircle(Point(x, y), 6.0 + noise() * 15.0, Paint(if (i % 3 == 0) p.deep else p.ink))
+    }
+    for (i in 0..80) {
+        val x = noise() * 202.0
+        val y = 490.0 + x * 0.66 + noise() * 61.0
+        c.drawCircle(Point(x, y), 2.0 + noise() * 10.0, Paint(if (i % 5 == 0) p.light else p.sun))
+    }
+}
+
+private fun Plate.sailboat(x: Double, y: Double) {
+    c.save()
+    try {
+        c.translate(x, y)
+        line(-57.0, 4.0, 60.0, 4.0, p.ink.withAlpha(0.42), 3.0)
+        line(3.0, 0.0, 3.0, -115.0, p.ink, 2.3)
+        polygon(p.sun, [2, -115, 2, -102, -21, -107])
+        polygon(p.paper, [0, -105, -55, -16, 0, -19])
+        polygon(p.paper, [7, -92, 8, -19, 48, -16])
+        polygon(p.haze, [7, -92, 8, -19, 19, -19])
+        polygon(p.ink, [-66, -15, 0, -11, 58, -15, 46, 1, -45, 1])
+        polygon(p.sun, [-52, -6, 52, -8, 46, 1, -44, 1])
+        line(-38.0, -10.0, 43.0, -10.0, p.paper, 2.0)
+        for (_ in 0..8) {
+            val v = noise() * 22.0 + 6.0
+            val u = noise() * 56.0 - 40.0
+            line(u, v, u + noise() * 30.0, v, p.paper.withAlpha(0.74), 2.0)
+        }
+    } finally {
+        c.restore()
+    }
+}

@@ -1,25 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { siteServer } from "./site.mjs";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 
-const site = resolve("target/site");
-const types = { ".html": "text/html; charset=utf-8", ".wasm": "application/wasm",
-  ".mjs": "text/javascript", ".json": "application/json", ".ttf": "font/ttf" };
-const server = createServer(async (request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  const file = resolve(site, url.pathname === "/" ? "index.html" : url.pathname.slice(1));
-  try {
-    if (!file.startsWith(site + sep)) throw Error("Outside site");
-    const bytes = await readFile(file);
-    response.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" });
-    response.end(bytes);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
+const server = siteServer("target/site");
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
   args: process.env.CI ? ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] : []
