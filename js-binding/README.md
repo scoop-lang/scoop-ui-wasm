@@ -21,7 +21,7 @@
 
 ## 安装作者工具候选包
 
-需要 Node.js 22.14 以上、版本一致的 Scoop、PM 和 LSP、Wasm GC target、Emscripten 及 Scoop Bundle 0.3.x。CI 使用 Node.js 26。用以下命令在仓库内生成 tarball，也可直接下载 [npm candidates 工作流](https://github.com/scoop-lang/scoop-ui-wasm/actions/workflows/release-js.yml) 的 `npm-tool-candidates` 并解压。
+需要 Node.js 22.14 以上、版本一致的 Scoop、PM 和 LSP、Wasm GC target、Emscripten 及 Scoop Bundle 0.3.x。编译 Bundle 命令行本身还需 Scoop 的宿主 SDK。若只安装过 Wasm GC target，在 Linux x64 上先执行 `scoopup target add x86_64-unknown-linux-gnu`。CI 使用 Node.js 26。用以下命令在仓库内生成 tarball，也可直接下载 [npm candidates 工作流](https://github.com/scoop-lang/scoop-ui-wasm/actions/workflows/release-js.yml) 的 `npm-tool-candidates` 并解压。
 
 ```sh
 cd js-binding

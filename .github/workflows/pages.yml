@@ -81,7 +81,10 @@ jobs:
           cache: npm
           cache-dependency-path: js-binding/package-lock.json
       - name: Install Scoop Bundle for the Web entries
-        run: scoop install scoop:scoop-bundle:0.3.0
+        run: |
+          # Bundle runs on the Linux host. Generated applications only target Wasm GC.
+          scoopup target add x86_64-unknown-linux-gnu --skip-docs
+          scoop install scoop:scoop-bundle:0.3.0
       - name: Check the Scoop providers and build the packages
         env:
           SCOOP_JS_REPORT: "1"
