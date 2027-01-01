@@ -1,0 +1,258 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.graphics.text.*
+import scoop.math.*
+
+internal fun rgb(hex: Int): Color = Color(
+    (hex / 65536).toDouble() / 255.0,
+    (hex / 256 % 256).toDouble() / 255.0, (hex % 256).toDouble() / 255.0
+)
+
+internal fun type(
+    c: Canvas,
+    fonts: FontCollection,
+    value: String,
+    x: Double,
+    y: Double,
+    points: Double,
+    ink: Color,
+    align: Double = 0.0,
+    weight: Int = 400,
+    maxWidth: Double = 800.0,
+    tracking: Double = 0.0
+) {
+    if (value == "" || maxWidth <= 0.0) return
+    val style = textStyle {
+        fontSize = points
+        color = ink
+        this.weight = weight
+        letterSpacing = tracking
+    }
+    Paragraph(fonts, value, style)
+        .use { p ->
+            p
+                .layout(8192.0)
+                .use { layout ->
+                    val w = layout.maxIntrinsicWidth
+                    val fit = min(1.0, maxWidth / max(1.0, w))
+                    c
+                        .withState { line ->
+                            line.translate(x - w * fit * align, y - layout.size.height * fit / 2.0)
+                            line.scale(fit, fit)
+                            line.drawText(layout, Point(0.0, 0.0))
+                        }
+                }
+        }
+}
+
+internal fun paperTexture(): Image {
+    // A reproducible, translucent ink texture. Generated only once per window.
+    val pixels = MutableArray<Byte>(600L * 800L * 4L) { _ -> 0.toByte() }
+    var seed = 617
+    for (i in 0L..<480000L) {
+        seed = (seed * 25173 + 13849) % 65521
+        val white = if (seed % 2 == 0) (-1).toByte() else 0.toByte()
+        pixels[4L * i] = white
+        pixels[4L * i + 1L] = white
+        pixels[4L * i + 2L] = white
+        pixels[4L * i + 3L] = (seed % 36).toByte()
+    }
+    return Image.fromRgba(600, 800, pixels.toArray())
+}
+
+/** The artwork is always composed in 600 x 800 logical units. */
+internal fun drawPoster(c: Canvas, model: Poster, fonts: FontCollection, paper: Image) {
+    val p = inks(model.palette)
+    val frame = Rect(0.0, 0.0, 600.0, 800.0)
+    c.drawRect(frame, Paint(p.paper))
+    c
+        .withState { image ->
+            val plate = Plate(image, p)
+            image.clipRect(Rect(22.0, 22.0, 556.0, 616.0))
+            plate.sky(model)
+            when (model.scene) {
+                1 -> plate.alps(model)
+                2 -> plate.sahara(model)
+                else -> plate.santorini(model)
+            }
+            if (model.birds) plate.birds(model.scene)
+            Unit
+        }
+    val coordinates = when (model.scene) {
+        1 -> "46°37′ N   /   12°18′ E"
+        2 -> "31°06′ N   /   04°00′ W"
+        else -> "36°24′ N   /   25°26′ E"
+    }
+    type(
+        c, fonts, model.title, 19.0, 707.0, 120.0, p.ink, weight = 800,
+        maxWidth = 302.0, tracking = 1.2
+    )
+    type(
+        c, fonts, model.subtitle, 574.0, 695.0, 19.0, p.ink, weight = 800,
+        align = 1.0, maxWidth = 224.0, tracking = 1.6
+    )
+    type(c, fonts, coordinates, 574.0, 729.0, 13.5, p.ink, align = 1.0, tracking = 2.3)
+    c.drawRect(Rect(24.0, 774.0, 552.0, 2.0), Paint(p.ink))
+    if (model.grain) c.drawImage(paper, frame, opacity = 0.66)
+}
+
+internal class Inks(
+    val sky: Color,
+    val haze: Color,
+    val light: Color,
+    val sun: Color,
+    val far: Color,
+    val mid: Color,
+    val deep: Color,
+    val ink: Color,
+    val paper: Color
+)
+
+private fun inks(i: Int): Inks = when (i) {
+    1 ->
+        Inks(
+            rgb(0x7CC3B6), rgb(0xF6DFAA), rgb(0xFFD375), rgb(0xEF9239),
+            rgb(0x84B89E), rgb(0x47967F), rgb(0x256763), rgb(0x103D3D), rgb(0xFFF6DA)
+        )
+    2 ->
+        Inks(
+            rgb(0xF78555), rgb(0xFFBE73), rgb(0xFFE4A1), rgb(0xFAE5A3),
+            rgb(0xF29750), rgb(0xDF6239), rgb(0xAD3F36), rgb(0x4F2736), rgb(0xFFF1D6)
+        )
+    3 ->
+        Inks(
+            rgb(0x7F7FCC), rgb(0xEBC8DA), rgb(0xFFBE89), rgb(0xFF8158),
+            rgb(0xB09ADA), rgb(0x8174BC), rgb(0x56519A), rgb(0x312859), rgb(0xFFF1E8)
+        )
+    4 ->
+        Inks(
+            rgb(0xB6C3C9), rgb(0xEEECE1), rgb(0xFFFDF4), rgb(0xA3ACA9),
+            rgb(0x9EAEB1), rgb(0x68777E), rgb(0x43505A), rgb(0x202932), rgb(0xF5F3E9)
+        )
+    else ->
+        Inks(
+            rgb(0x78C4CF), rgb(0xFFD7A0), rgb(0xFFBC69), rgb(0xF7502E),
+            rgb(0x77B8C6), rgb(0x2D8AB0), rgb(0x155685), rgb(0x102D50), rgb(0xFFF3D9)
+        )
+}
+
+internal class Plate(val c: Canvas, val p: Inks) {
+    private var seed = 724
+    fun noise(): Double {
+        seed = (seed * 25173 + 13849) % 65521
+        return seed.toDouble() / 65521.0
+    }
+
+    fun shape(ink: Color, outline: PathBuilder.() -> Unit) {
+        path(configure = outline).use { curve -> c.drawPath(curve, Paint(ink)) }
+    }
+    fun polygon(ink: Color, coordinates: Array<Int>) {
+        shape(ink) {
+            moveTo(Point(coordinates[0L].toDouble(), coordinates[1L].toDouble()))
+            var i = 2L
+            while (i < coordinates.size) {
+                lineTo(Point(coordinates[i].toDouble(), coordinates[i + 1L].toDouble()))
+                i += 2L
+            }
+            closeContour()
+        }
+    }
+
+    fun wash(y: Double, end: Double, top: Color, bottom: Color) {
+        c
+            .drawRect(
+                Rect(0.0, y, 600.0, end - y),
+                Paint(
+                    gradient = Some(
+                        Gradient
+                            .linear(
+                                Point(0.0, y), Point(0.0, end),
+                                [GradientStop(0.0, top), GradientStop(1.0, bottom)]
+                            )
+                    )
+                )
+            )
+    }
+
+    fun line(x: Double, y: Double, u: Double, v: Double, ink: Color, width: Double = 1.0) {
+        c
+            .drawLine(
+                Point(x, y),
+                Point(u, v),
+                Paint(ink, PaintingStyle.Stroke, width, cap = StrokeCap.Round)
+            )
+    }
+
+    fun sky(m: Poster) {
+        wash(0.0, 345.0, p.sky, p.haze)
+        wash(345.0, 650.0, p.haze, p.light)
+        val sun = Point(m.x * 6.0, m.y * 8.0)
+        val r = m.radius * 6.0
+        c
+            .drawCircle(
+                sun,
+                r,
+                Paint(
+                    gradient = Some(
+                        Gradient
+                            .linear(
+                                Point(sun.x, sun.y - r), Point(sun.x, sun.y + r),
+                                [
+                                    GradientStop(0.0, p.sun),
+                                    GradientStop(1.0, if (m.palette == 2) p.paper else p.sun)
+                                ]
+                            )
+                    )
+                )
+            )
+        cloud(10.0, 156.0, 176.0, 0.78)
+        cloud(432.0, 205.0, 207.0, 0.92)
+        cloud(356.0, 228.0, 101.0, 0.73)
+        cloud(-34.0, 283.0, 217.0, 0.94)
+        cloud(492.0, 117.0, 120.0, 0.7)
+    }
+
+    private fun cloud(x: Double, y: Double, width: Double, amount: Double) {
+        val cream = p.paper.withAlpha(amount)
+        val h = width / 18.0
+        c.drawRoundRect(Rect(x, y, width, h), h / 2.0, h / 2.0, Paint(cream))
+        c
+            .drawRoundRect(
+                Rect(x + 0.23 * width, y - h * 0.95, width * 0.54, h),
+                h / 2.0,
+                h / 2.0,
+                Paint(cream)
+            )
+        line(x - 14.0, y + h * 1.7, x + 0.65 * width, y + h * 1.7, cream, h * 0.29)
+        line(x + width * 0.57, y - h * 2.1, x + width * 1.16, y - h * 2.1, cream, h * 0.33)
+    }
+
+    fun birds(scene: Int) {
+        val start = if (scene == 1) 356.0 else 118.0
+        val y = if (scene == 1) 90.0 else 112.0
+        bird(start, y, 1.0)
+        bird(start + 51.0, y - 15.0, 0.59)
+        bird(start + 28.0, y + 21.0, 0.64)
+        bird(start + 86.0, y + 10.0, 0.41)
+        bird(start + 102.0, y - 27.0, 0.41)
+    }
+
+    private fun bird(x: Double, y: Double, size: Double) {
+        val ink = p.ink
+        c
+            .withState { bird ->
+                bird.translate(x, y)
+                bird.scale(size, size)
+                bird.rotate(-0.14)
+                Plate(bird, p)
+                    .shape(ink) {
+                        moveTo(Point(-21.0, -8.0))
+                        quadraticTo(Point(-8.0, -9.0), Point(0.0, -2.0))
+                        quadraticTo(Point(7.0, -9.0), Point(21.0, -8.0))
+                        quadraticTo(Point(9.0, -7.0), Point(0.0, 4.0))
+                        quadraticTo(Point(-9.0, -7.0), Point(-21.0, -8.0))
+                    }
+            }
+    }
+}

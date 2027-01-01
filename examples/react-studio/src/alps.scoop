@@ -1,0 +1,353 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.math.*
+
+internal fun Plate.alps(model: Poster) {
+    // Folded rock faces in three planes, with a pass below the sun.
+    polygon(
+        p.far,
+        [
+            0,
+            218,
+            69,
+            272,
+            102,
+            246,
+            164,
+            307,
+            240,
+            254,
+            276,
+            268,
+            412,
+            204,
+            474,
+            244,
+            551,
+            166,
+            600,
+            206,
+            600,
+            460,
+            0,
+            460
+        ]
+    )
+    polygon(p.paper, [57, 285, 102, 246, 163, 307, 120, 282, 118, 290, 101, 268, 77, 280, 86, 269])
+    polygon(p.paper, [501, 217, 551, 166, 600, 206, 600, 235, 555, 193, 559, 213, 546, 194])
+    polygon(p.mid, [0, 161, 52, 205, 87, 284, 144, 306, 199, 361, 285, 427, 0, 437])
+    polygon(p.deep, [0, 161, 52, 205, 87, 284, 63, 262, 112, 334, 0, 293])
+    polygon(
+        p.mid,
+        [
+            80,
+            399,
+            189,
+            303,
+            213,
+            289,
+            246,
+            225,
+            265,
+            205,
+            293,
+            235,
+            328,
+            170,
+            347,
+            169,
+            385,
+            117,
+            409,
+            148,
+            424,
+            191,
+            452,
+            174,
+            509,
+            271,
+            558,
+            241,
+            600,
+            264,
+            600,
+            419,
+            305,
+            472
+        ]
+    )
+    polygon(p.far, [153, 348, 232, 294, 265, 205, 274, 250, 259, 282, 251, 317, 274, 296, 222, 370])
+    polygon(
+        p.far,
+        [
+            230,
+            350,
+            307,
+            240,
+            328,
+            170,
+            347,
+            169,
+            385,
+            117,
+            372,
+            197,
+            337,
+            244,
+            352,
+            209,
+            329,
+            237,
+            322,
+            268,
+            312,
+            252,
+            288,
+            317
+        ]
+    )
+    polygon(
+        p.deep,
+        [
+            385,
+            117,
+            409,
+            148,
+            424,
+            191,
+            452,
+            174,
+            509,
+            271,
+            558,
+            241,
+            600,
+            264,
+            600,
+            407,
+            553,
+            367,
+            502,
+            321,
+            468,
+            309,
+            448,
+            259,
+            439,
+            282,
+            471,
+            351,
+            418,
+            269,
+            415,
+            299,
+            390,
+            249
+        ]
+    )
+    polygon(p.ink.withAlpha(0.61), [452, 174, 509, 271, 484, 251, 538, 346, 496, 314, 469, 265])
+    polygon(p.mid, [554, 247, 521, 285, 543, 279, 529, 291, 583, 320])
+    polygon(
+        p.deep,
+        [261, 381, 295, 299, 315, 281, 306, 318, 342, 259, 319, 338, 339, 321, 339, 390]
+    )
+    polygon(p.deep, [369, 221, 378, 263, 369, 298, 383, 273, 398, 342, 361, 311, 342, 317])
+    // Late snow in the gullies.
+    polygon(
+        p.paper,
+        [
+            186,
+            307,
+            213,
+            289,
+            246,
+            225,
+            265,
+            205,
+            293,
+            235,
+            274,
+            270,
+            277,
+            246,
+            266,
+            232,
+            247,
+            278,
+            248,
+            255,
+            216,
+            298,
+            225,
+            281
+        ]
+    )
+    polygon(
+        p.paper,
+        [
+            256,
+            311,
+            293,
+            235,
+            328,
+            170,
+            347,
+            169,
+            385,
+            117,
+            409,
+            148,
+            424,
+            191,
+            452,
+            174,
+            486,
+            232,
+            452,
+            201,
+            447,
+            218,
+            433,
+            209,
+            446,
+            252,
+            407,
+            199,
+            416,
+            207,
+            389,
+            154,
+            390,
+            211,
+            382,
+            177,
+            365,
+            219,
+            369,
+            189,
+            348,
+            215,
+            348,
+            195,
+            327,
+            234,
+            336,
+            201,
+            311,
+            234,
+            295,
+            282,
+            293,
+            257
+        ]
+    )
+    polygon(p.far, [386, 130, 405, 153, 414, 179, 401, 165])
+    polygon(p.paper, [316, 271, 361, 223, 338, 260, 345, 239])
+    polygon(p.paper, [356, 345, 369, 298, 364, 344, 336, 378])
+    polygon(p.paper, [396, 246, 412, 286, 407, 286, 422, 319, 397, 276])
+    for (_ in 0..28) {
+        val x = 208.0 + noise() * 303.0
+        val y = 268.0 + noise() * 67.0
+        line(x, y, x + (x - 382.0) * 0.11, y + noise() * 22.0, p.paper.withAlpha(0.49))
+    }
+    wash(308.0, 429.0, p.haze.withAlpha(0.0), p.haze.withAlpha(0.9))
+    ridge(p.mid, 14.0) { x -> 310.0 + x * 0.39 + sin(x * 0.035) * 6.0 }
+    ridge(p.deep, 24.0) { x -> 300.0 + (600.0 - x) * 0.44 + sin(x * 0.03) * 11.0 }
+    ridge(p.deep, 35.0) { x -> 367.0 + x * 0.439 + cos(x * 0.025) * 9.0 }
+
+    shape(p.far) {
+        moveTo(Point(0.0, 523.0))
+        cubicTo(Point(234.0, 411.0), Point(371.0, 477.0), Point(600.0, 377.0))
+        lineTo(Point(600.0, 662.0))
+        lineTo(Point(0.0, 662.0))
+    }
+    shape(p.light) {
+        moveTo(Point(0.0, 508.0))
+        cubicTo(Point(209.0, 409.0), Point(317.0, 484.0), Point(600.0, 397.0))
+        lineTo(Point(600.0, 562.0))
+        lineTo(Point(0.0, 578.0))
+    }
+    shape(p.mid) {
+        moveTo(Point(0.0, 466.0))
+        cubicTo(Point(172.0, 489.0), Point(286.0, 564.0), Point(600.0, 456.0))
+        lineTo(Point(600.0, 662.0))
+        lineTo(Point(0.0, 662.0))
+    }
+    for (_ in 0..52) {
+        val x = 45.0 + noise() * 501.0
+        val y = 461.0 + noise() * 105.0
+        line(x, y, x + noise() * 47.0, y - 3.0, p.paper.withAlpha(0.56), 1.6)
+    }
+    // A switchback through the meadow.
+    shape(p.paper) {
+        moveTo(Point(357.0, 494.0))
+        cubicTo(Point(202.0, 526.0), Point(525.0, 532.0), Point(366.0, 578.0))
+        quadraticTo(Point(262.0, 611.0), Point(281.0, 651.0))
+        lineTo(Point(153.0, 659.0))
+        cubicTo(Point(171.0, 591.0), Point(484.0, 561.0), Point(300.0, 534.0))
+        quadraticTo(Point(237.0, 515.0), Point(357.0, 494.0))
+    }
+    cedar(423.0, 478.0, 90.0, p.deep)
+    cedar(445.0, 482.0, 60.0, p.deep)
+    cedar(310.0, 490.0, 44.0, p.deep)
+    if (model.foreground) chalet()
+
+    ridge(p.ink, 39.0) { x -> 432.0 + x * 0.94 + cos(x * 0.04) * 8.0 }
+    ridge(p.ink, 20.0) { x -> 503.0 + (600.0 - x) * 0.63 + cos(x * 0.05) * 7.0 }
+    for (_ in 0..24) {
+        val x = noise() * 188.0
+        cedar(x, 462.0 + x, (205.0 - x) * noise() * 0.85 + 20.0, p.ink)
+        cedar(600.0 - x, 517.0 + x * 0.65, (195.0 - x) * noise() * 0.8 + 24.0, p.ink)
+    }
+    cedar(71.0, 540.0, 225.0, p.ink)
+    cedar(508.0, 606.0, 159.0, p.ink)
+    cedar(548.0, 560.0, 215.0, p.ink)
+}
+
+private fun Plate.ridge(ink: Color, size: Double, profile: (Double) -> Double) {
+    shape(ink) {
+        moveTo(Point(0.0, 671.0))
+        for (i in 0..75) {
+            val x = i.toDouble() * 8.0
+            lineTo(Point(x, profile(x)))
+        }
+        lineTo(Point(600.0, 671.0))
+    }
+    for (i in 0..119) {
+        val x = i.toDouble() * 5.0
+        val y = profile(x)
+        if (y < 660.0) cedar(x, y + 6.0, 9.0 + size * noise(), ink)
+    }
+}
+
+private fun Plate.chalet() {
+    polygon(p.deep, [364, 480, 408, 485, 480, 491, 361, 499])
+    polygon(p.ink, [322, 461, 382, 456, 409, 462, 409, 490, 367, 497, 322, 493])
+    polygon(p.paper, [322, 461, 344, 433, 367, 459, 367, 497, 322, 493])
+    polygon(p.ink, [310, 463, 343, 424, 392, 420, 421, 462, 365, 467, 344, 436, 319, 464])
+    polygon(p.sun, [343, 424, 392, 420, 421, 459, 371, 463])
+    polygon(p.ink, [380, 433, 380, 413, 390, 413, 390, 444])
+    line(345.0, 423.0, 392.0, 419.0, p.paper, 3.0)
+    polygon(p.deep, [338, 495, 338, 469, 350, 469, 350, 496])
+    c.drawCircle(Point(344.0, 456.0), 5.0, Paint(p.ink))
+    for (i in 0..2) {
+        val x = 372.0 + 12.0 * i.toDouble()
+        c.drawRect(Rect(x, 473.0 - i.toDouble(), 6.0, 9.0), Paint(p.light))
+    }
+}
+
+private fun Plate.cedar(x: Double, y: Double, h: Double, ink: Color) {
+    shape(ink) {
+        moveTo(Point(x, y - h))
+        for (side in [1.0, -1.0]) {
+            moveTo(Point(x, y - h))
+            for (i in 1..4) {
+                val step = i.toDouble()
+                lineTo(Point(x + side * h * (0.061 + 0.03 * step), y - h * (0.8 - step * 0.2)))
+                lineTo(Point(x + side * h * step * 0.014, y - h * (0.86 - step * 0.2)))
+            }
+            lineTo(Point(x, y))
+        }
+    }
+}

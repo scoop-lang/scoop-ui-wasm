@@ -1,0 +1,312 @@
+package scoop.examples.studio
+
+import scoop.ui.*
+import scoop.graphics.*
+import scoop.graphics.text.*
+import scoop.math.*
+import scoop.window.accessibility.*
+
+internal class Workspace(
+    val poster: Poster,
+    val paper: Image,
+    val choose: (Int) -> Unit !{Throw<Throwable>},
+    val move: (Double, Double) -> Unit !{Throw<Throwable>},
+    val finish: () -> Unit !{Throw<Throwable>}
+)
+
+internal class Placement(val rail: Rect, val stage: Rect, val art: Rect, val wide: Boolean) {
+    fun thumbnail(i: Int): Rect {
+        if (!wide) {
+            val section = rail.width / 3.0
+            return Rect(
+                rail.x + section * i.toDouble() + 6.0,
+                rail.y + 8.0,
+                section - 12.0,
+                rail.height - 16.0
+            )
+        }
+        val step = min(223.0, (rail.height - 66.0) / 3.0)
+        val width = min(rail.width - 60.0, (step - 50.0) * 0.75)
+        return Rect(
+            (rail.width - width) / 2.0,
+            rail.y + 65.0 + i.toDouble() * step,
+            width,
+            width * 4.0 / 3.0
+        )
+    }
+}
+
+private class Template(scope: ComponentScope, index: Int, props: Props<Workspace>) {
+    val area = scope.createArea(focusable = true)
+    val press = scope.press(area) { props.value.choose(index) }
+    val semantic = scope.semantics(SemanticRole.Button)
+    val name = when (index) {
+        0 -> "圣托里尼";
+        1 -> "阿尔卑斯";
+        else -> "撒哈拉"
+    }
+    val preview = scope
+        .resource {
+            RasterSurface(240, 320)
+                .use { target ->
+                    target
+                        .draw { canvas ->
+                            canvas.scale(0.4, 0.4)
+                            drawPoster(canvas, preset(index), scope.defaultFonts, props.value.paper)
+                        }
+                    target.snapshot()
+                }
+        }
+    init {
+        semantic.bindFocus(Some(scope.focusTarget(area)))
+        semantic
+            .update(
+                SemanticProperties(name = Some("选择" + name + "模板")),
+                SemanticActions(
+                    invoke = Some(
+                        {
+                            props.value.choose(index);
+                            SemanticActionResult.Completed
+                        }
+                    )
+                )
+            )
+    }
+}
+
+internal class WorkspaceView(private val props: Props<Workspace>, scope: ComponentScope) :
+    Element<Placement>(scope) {
+    private val templates = Array<Template>(3L) { i -> Template(scope, i.toInt(), props) }
+    private val dots = scope
+        .resource {
+            RasterSurface(400, 400)
+                .use { target ->
+                    target
+                        .draw { c ->
+                            c.clear(rgb(0xF0F2F6))
+                            for (x in 0..9)
+                                for (y in 0..9)
+                                    c
+                                        .drawCircle(
+                                            Point(
+                                                x.toDouble() * 40.0 + 20.0,
+                                                y.toDouble() * 40.0 + 20.0
+                                            ),
+                                            1.55, Paint(rgb(0xCDD3DE))
+                                        )
+                        }
+                    target.snapshot()
+                }
+        }
+    private val sky = scope.createArea()
+    private var sheet = Rect(0.0, 0.0, 1.0, 1.0)
+    private var anchor = Point(0.0, 0.0)
+
+    public override fun onMount() {
+        // Claim on press so vertical and diagonal drags work too.
+        scope
+            .drag(sky, DragOptions(DragAxis.Horizontal, threshold = 0.0)) { event ->
+                when (event) {
+                    case Started(val sample) -> {
+                        val model = props.value.poster
+                        val x = (sample.position.x - sheet.x) * 100.0 / sheet.width
+                        val y = (sample.position.y - sheet.y) * 100.0 / sheet.height
+                        val near = hypot(x - model.x, (y - model.y) * 4.0 / 3.0) < model.radius
+                        anchor = if (near) Point(model.x - x, model.y - y) else Point(0.0, 0.0)
+                        if (!near) move(sample.position)
+                    }
+
+                    case Moved(val sample) -> move(sample.position)
+                    case Ended(_) -> props.value.finish()
+                    case Cancelled(_, _) -> props.value.finish()
+                }
+            }
+    }
+
+    private fun move(p: Point) {
+        props
+            .value
+            .move(
+                round((p.x - sheet.x) * 100.0 / sheet.width + anchor.x).toDouble(),
+                round((p.y - sheet.y) * 100.0 / sheet.height + anchor.y).toDouble()
+            )
+    }
+
+    public override fun update(): UiInvalidation = UiInvalidation.Layout
+
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Placement
+    > {
+        val size = constraints
+            .constrain(Size(constraints.maxWidth ?: 1200.0, constraints.maxHeight ?: 800.0))
+        val w = size.width
+        val h = size.height
+        val mobile = w < 760.0
+        val wide = w >= 930.0 && h >= 565.0
+        val bar = if (mobile) 58.0 else 68.0
+        val right = if (mobile) w else limit(w * 0.26, 318.0, 374.0)
+        val lower = if (mobile) min(340.0, h * 0.40) else max(0.0, h - bar)
+        val left = if (wide) limit(w * 0.133, 158.0, 192.0) else 0.0
+        val rail = if (wide)
+            Rect(0.0, bar, left, h - bar)
+        else
+            Rect(0.0, bar, if (mobile) w else w - right, 64.0)
+        val top = if (wide) bar else bar + rail.height
+        val stage = Rect(
+            left, top, if (mobile) w else w - left - right,
+            max(1.0, if (mobile) h - top - lower else h - top)
+        )
+        val margin = if (mobile) 38.0 else 104.0
+        val width = max(1.0, min(stage.width - 36.0, (stage.height - margin) * 0.75))
+        val art = Rect(
+            stage.x + (stage.width - width) / 2.0, stage.y +
+                (stage.height - width * 4.0 / 3.0) /
+                2.0,
+            width, width * 4.0 / 3.0
+        )
+        context.measureChild(0L, Constraints.tight(Size(w, bar)))
+        context.placeChild(0L, Point(0.0, 0.0))
+        context.measureChild(1L, Constraints.tight(Size(right, lower)))
+        context.placeChild(1L, Point(w - right, h - lower))
+        return LayoutResult(LayoutMetrics(size), Placement(rail, stage, art, wide))
+    }
+
+    public override fun scene(context: SceneContext, layout: Placement) {
+        sheet = layout.art
+        context
+            .place(
+                sky,
+                Rect(
+                    sheet.x + sheet.width * 0.04, sheet.y + sheet.width * 0.04,
+                    sheet.width * 0.92, sheet.height * 0.46
+                )
+            )
+        for (i in 0L..2L) {
+            val box = layout.thumbnail(i.toInt())
+            val hit = if (!layout.wide)
+                box
+            else
+                Rect(box.x - 8.0, box.y - 8.0, box.width + 16.0, box.height + 35.0)
+            context.place(templates[i].area, hit)
+            context.semantics(templates[i].semantic, hit)
+        }
+        context
+            .draw { paint ->
+                val canvas = paint.canvas
+                canvas.clear(Color.White)
+                stage(canvas, layout)
+                gallery(canvas, layout)
+            }
+        context.children()
+    }
+
+    private fun stage(c: Canvas, placement: Placement) {
+        val field = placement.stage
+        val art = placement.art
+        c
+            .withState { bg ->
+                bg.clipRect(field)
+                var x = field.x
+                while (x < field.x + field.width) {
+                    var y = field.y
+                    while (y < field.y + field.height) {
+                        bg.drawImage(dots, Rect(x, y, 200.0, 200.0))
+                        y += 200.0
+                    }
+                    x += 200.0
+                }
+                for (i in 1..18) {
+                    val d = i.toDouble()
+                    bg
+                        .drawRoundRect(
+                            Rect(
+                                art.x - d,
+                                art.y + 5.0 - d * 0.7,
+                                art.width + d * 2.0,
+                                art.height + 1.6 * d
+                            ),
+                            d, d, Paint(rgb(0x1A2848).withAlpha(0.017 - d * 0.0008))
+                        )
+                }
+                bg
+                    .withState { print ->
+                        print.translate(art.x, art.y)
+                        print.scale(art.width / 600.0, art.width / 600.0)
+                        drawPoster(print, props.value.poster, scope.defaultFonts, props.value.paper)
+                    }
+                if (art.y - field.y >= 46.0) {
+                    val mid = field.x + field.width / 2.0
+                    val faint = rgb(0x626F85)
+                    type(
+                        bg, scope.defaultFonts, "Scoop UI   /   1200 × 1600 px", field.x + 22.0,
+                        field.y + 25.0,
+                        12.0, faint
+                    )
+                    type(
+                        bg, scope.defaultFonts, "拖动画面中的太阳，实时调整位置", mid, field.y +
+                            field.height -
+                            25.0,
+                        12.0, faint, align = 0.5
+                    )
+                }
+                Unit
+            }
+    }
+
+    private fun gallery(c: Canvas, l: Placement) {
+        val fonts = scope.defaultFonts
+        val accent = rgb(0x3655ED)
+        val dark = rgb(0x182139)
+        val border = rgb(0xDEE3EB)
+        val r = l.rail
+        if (l.wide) {
+            for (i in 0..1)
+                for (j in 0..1)
+                    c
+                        .drawRoundRect(
+                            Rect(
+                                24.0 + i.toDouble() * 9.0,
+                                r.y + 20.0 + j.toDouble() * 9.0,
+                                6.0,
+                                6.0
+                            ),
+                            1.0, 1.0, Paint(dark, PaintingStyle.Stroke, 1.5)
+                        )
+            type(c, fonts, "海报模板", 49.0, r.y + 27.0, 14.0, dark, weight = 600)
+            c.drawRect(Rect(r.width - 1.0, r.y, 1.0, r.height), Paint(border))
+        } else
+            c.drawRect(Rect(0.0, r.y + r.height - 1.0, r.width, 1.0), Paint(border))
+        for (i in 0L..2L) {
+            val slot = l.thumbnail(i.toInt())
+            val item = templates[i]
+            val selected = props.value.poster.scene == i.toInt()
+            val active = item.press.interaction
+            val ink = if (selected || active.hovered || active.focusVisible) accent else border
+            val inset = if (l.wide) 5.0 else 0.0
+            val frame = Rect(
+                slot.x - inset,
+                slot.y - inset,
+                slot.width + 2.0 * inset,
+                slot.height + 2.0 * inset
+            )
+            if (active.pressed || (!l.wide && selected))
+                c.drawRoundRect(frame, 7.0, 7.0, Paint(rgb(0xECF1FF)))
+            val preview = if (l.wide) slot else Rect(slot.x + 7.0, slot.y + 5.0, 27.0, 36.0)
+            c.drawImage(item.preview, preview)
+            c
+                .drawRoundRect(
+                    frame,
+                    7.0,
+                    7.0,
+                    Paint(ink, PaintingStyle.Stroke, if (selected) 2.0 else 1.0)
+                )
+            val labelX = if (l.wide) slot.x + slot.width / 2.0 else slot.x + slot.width / 2.0 + 16.0
+            val labelY = if (l.wide) slot.y + slot.height + 22.0 else slot.y + slot.height / 2.0
+            type(
+                c, fonts, item.name, labelX, labelY, 13.0, if (selected) accent else dark, align =
+                    0.5,
+                maxWidth = if (l.wide) slot.width else slot.width - 41.0
+            )
+        }
+    }
+}

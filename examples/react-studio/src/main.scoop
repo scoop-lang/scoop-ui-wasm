@@ -1,0 +1,188 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.graphics.text.FontCollection
+import scoop.ui.*
+import scoop.ui.wasm.*
+import scoop.json.*
+
+fun main(): Int = try {
+    runUiApplication("Poster Lab", { scope -> Studio(scope) })
+    0
+} catch (error: Throwable) {
+    error.printStackTrace()
+    1
+}
+
+internal class Poster(
+    val scene: Int,
+    val title: String,
+    val subtitle: String,
+    val palette: Int,
+    val x: Double,
+    val y: Double,
+    val radius: Double,
+    val birds: Boolean = true,
+    val grain: Boolean = true,
+    val foreground: Boolean = true
+) {
+    fun sameAs(other: Poster): Boolean = scene ==
+        other.scene &&
+        title ==
+        other.title &&
+        subtitle ==
+        other.subtitle &&
+        palette ==
+        other.palette &&
+        x ==
+        other.x &&
+        y ==
+        other.y &&
+        radius ==
+        other.radius &&
+        birds ==
+        other.birds &&
+        grain ==
+        other.grain &&
+        foreground ==
+        other.foreground
+
+    fun move(x: Double, y: Double): Poster = Poster(
+        scene, title, subtitle, palette, limit(x, 12.0, 88.0), limit(y, 12.0, 47.0),
+        radius, birds, grain, foreground
+    )
+
+    // React sends patches so a late input event cannot replace unrelated state.
+    fun patch(fields: JsonValue): Poster = Poster(
+        scene, fields["title"]?.asString() ?: title, fields["subtitle"]?.asString() ?: subtitle,
+        fields["palette"]?.asLong()?.toInt() ?: palette,
+        fields["x"]?.asDouble() ?: x, fields["y"]?.asDouble() ?: y,
+        fields["radius"]?.asDouble() ?: radius, fields["birds"]?.asBoolean() ?: birds,
+        fields["grain"]?.asBoolean() ?: grain, fields["foreground"]?.asBoolean() ?: foreground
+    )
+
+    fun json(): String {
+        val design = this
+        return Json
+            .stringify(
+                jsonObject {
+                    add("scene", JsonValue.fromLong(design.scene.toLong()))
+                    add("title", JsonValue.fromString(design.title))
+                    add("subtitle", JsonValue.fromString(design.subtitle))
+                    add("palette", JsonValue.fromLong(design.palette.toLong()))
+                    add("x", JsonValue.fromDouble(design.x))
+                    add("y", JsonValue.fromDouble(design.y))
+                    add("radius", JsonValue.fromDouble(design.radius))
+                    add("birds", JsonValue.fromBoolean(design.birds))
+                    add("grain", JsonValue.fromBoolean(design.grain))
+                    add("foreground", JsonValue.fromBoolean(design.foreground))
+                }
+            )
+    }
+}
+
+internal fun limit(n: Double, low: Double, high: Double): Double = if (n < low)
+    low
+else if (n > high) high else n
+
+internal fun preset(index: Int): Poster = when (index) {
+    1 -> Poster(1, "ALPS", "DOLOMITES, ITALY", 1, 31.0, 22.0, 13.0)
+    2 -> Poster(2, "SAHARA", "MERZOUGA, MOROCCO", 2, 60.0, 31.0, 20.0)
+    else -> Poster(0, "SANTORINI", "CYCLADES, GREECE", 0, 69.0, 26.0, 17.0)
+}
+
+private class Studio(scope: ComponentScope) : Component(scope) {
+    private var poster by state(preset(0))
+    private val undo = ArrayList<Poster>()
+    private val redo = ArrayList<Poster>()
+    private var editing = ""
+    private val paper = scope.resource { paperTexture() }
+    private var exported by state(0)
+
+    private fun replace(value: Poster, group: String = "") {
+        if (poster.sameAs(value)) return
+        if (group == "" || editing != group) {
+            if (undo.size == 80L) undo.removeAt(0L)
+            undo.add(poster)
+        }
+        editing = group
+        redo.clear()
+        poster = value
+    }
+
+    private fun restore(from: ArrayList<Poster>, to: ArrayList<Poster>) {
+        if (from.size == 0L) return
+        editing = ""
+        to.add(poster)
+        poster = from.removeAt(from.size - 1L)
+    }
+
+    private fun receive(raw: String) {
+        val event = Json.parse(raw)
+        when (event["type"]!!.asString()) {
+            "patch" -> replace(poster.patch(event["fields"]!!), event["group"]?.asString() ?: "")
+            "finish" -> editing = ""
+            "reset" -> replace(preset(poster.scene))
+            "undo" -> restore(undo, redo)
+            "redo" -> restore(redo, undo)
+
+            "export" -> {
+                exportPoster(poster, scope.defaultFonts, paper)
+                exported += 1
+            }
+
+            else -> {}
+        }
+    }
+
+    public override fun render(): View {
+        val model = poster
+        val history = this
+        val bar = Json
+            .stringify(
+                jsonObject {
+                    add("undo", JsonValue.fromBoolean(history.undo.size > 0L))
+                    add("redo", JsonValue.fromBoolean(history.redo.size > 0L))
+                    add("exported", JsonValue.fromLong(history.exported.toLong()))
+                }
+            )
+        val header = htmlView(
+            "toolbar", bar, height = HtmlExtent.Fill,
+            key = ViewKey.Text("toolbar"), onEvent = { value -> receive(value) }
+        )
+        val inspector = htmlView(
+            "inspector", model.json(), height = HtmlExtent.Fill,
+            key = ViewKey.Text("inspector"), scroll = HtmlScroll.Contained, onEvent = { value ->
+                receive(value)
+            }
+        )
+        val actions = Workspace(
+            model, paper, { index -> replace(preset(index)) },
+            { x, y -> replace(poster.move(x, y), "canvas") }, { editing = "" }
+        )
+        return element(actions, ::WorkspaceView, [header, inspector])
+    }
+}
+
+private fun exportPoster(model: Poster, fonts: FontCollection, paper: Image) {
+    val data = RasterSurface(1200, 1600)
+        .use { target ->
+            target
+                .draw { canvas ->
+                    canvas.scale(2.0, 2.0)
+                    drawPoster(canvas, model, fonts, paper)
+                }
+            target.snapshot().use { image -> image.encodePng() }
+        }
+    @Unsafe {
+        data
+            .withDataPointer { ptr, count ->
+                @Unsafe {
+                    download(ptr, count.toInt(), model.scene)
+                }
+            }
+    }
+}
+
+@Extern(name = "studio_download")
+private fun download(ptr: Ptr<Byte>, count: Int, scene: Int) !{}

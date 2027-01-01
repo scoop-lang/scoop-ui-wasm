@@ -1,0 +1,201 @@
+package scoop.examples.studio
+
+import scoop.graphics.*
+import scoop.math.*
+
+internal fun Plate.sahara(model: Poster) {
+    // A distant escarpment, then the illuminated ridges of the dunes.
+    polygon(
+        p.far,
+        [
+            0,
+            298,
+            118,
+            343,
+            218,
+            336,
+            257,
+            320,
+            308,
+            312,
+            313,
+            293,
+            320,
+            290,
+            361,
+            290,
+            368,
+            278,
+            386,
+            278,
+            402,
+            319,
+            480,
+            343,
+            600,
+            292,
+            600,
+            546,
+            0,
+            544
+        ]
+    )
+    polygon(
+        p.mid,
+        [
+            361,
+            290,
+            368,
+            278,
+            386,
+            278,
+            402,
+            319,
+            490,
+            346,
+            600,
+            320,
+            600,
+            407,
+            288,
+            405,
+            338,
+            325,
+            350,
+            315
+        ]
+    )
+    wash(307.0, 376.0, p.haze.withAlpha(0.0), p.haze)
+    shape(p.light) {
+        moveTo(Point(-10.0, 323.0))
+        cubicTo(Point(130.0, 435.0), Point(321.0, 306.0), Point(443.0, 341.0))
+        quadraticTo(Point(542.0, 363.0), Point(614.0, 324.0))
+        lineTo(Point(614.0, 646.0))
+        lineTo(Point(-10.0, 646.0))
+    }
+    shape(p.far) {
+        moveTo(Point(0.0, 407.0))
+        cubicTo(Point(162.0, 418.0), Point(212.0, 288.0), Point(379.0, 408.0))
+        quadraticTo(Point(531.0, 506.0), Point(611.0, 402.0))
+        lineTo(Point(611.0, 650.0))
+        lineTo(Point(0.0, 650.0))
+    }
+    shape(p.mid) {
+        moveTo(Point(0.0, 407.0))
+        cubicTo(Point(128.0, 413.0), Point(178.0, 336.0), Point(282.0, 363.0))
+        cubicTo(Point(194.0, 356.0), Point(190.0, 437.0), Point(350.0, 447.0))
+        lineTo(Point(0.0, 508.0))
+    }
+    shape(p.light) {
+        moveTo(Point(0.0, 458.0))
+        cubicTo(Point(174.0, 493.0), Point(440.0, 338.0), Point(524.0, 374.0))
+        quadraticTo(Point(581.0, 400.0), Point(614.0, 391.0))
+        lineTo(Point(614.0, 660.0))
+        lineTo(Point(0.0, 660.0))
+    }
+    shape(p.mid) {
+        moveTo(Point(525.0, 374.0))
+        quadraticTo(Point(581.0, 400.0), Point(614.0, 391.0))
+        lineTo(Point(614.0, 585.0))
+        lineTo(Point(132.0, 530.0))
+        cubicTo(Point(268.0, 517.0), Point(356.0, 335.0), Point(525.0, 374.0))
+    }
+    shape(p.deep) {
+        moveTo(Point(611.0, 422.0))
+        cubicTo(Point(515.0, 341.0), Point(352.0, 395.0), Point(288.0, 488.0))
+        cubicTo(Point(379.0, 378.0), Point(487.0, 461.0), Point(344.0, 544.0))
+        lineTo(Point(611.0, 521.0))
+    }
+    for (i in 0..10) {
+        val t = i.toDouble()
+        path {
+            moveTo(Point(339.0 + t * 5.0, 419.0 + t * 7.0))
+            quadraticTo(
+                Point(442.0 + t * 5.0, 344.0 + t * 6.0),
+                Point(544.0 + t * 9.0, 395.0 + t * 6.0)
+            )
+        }
+            .use { curve ->
+                c.drawPath(curve, Paint(p.light.withAlpha(0.59), PaintingStyle.Stroke, 1.1))
+            }
+    }
+    shape(p.far) {
+        moveTo(Point(0.0, 427.0))
+        cubicTo(Point(205.0, 403.0), Point(237.0, 567.0), Point(600.0, 438.0))
+        lineTo(Point(600.0, 664.0))
+        lineTo(Point(0.0, 664.0))
+    }
+    shape(p.mid) {
+        moveTo(Point(-10.0, 553.0))
+        cubicTo(Point(172.0, 653.0), Point(309.0, 413.0), Point(619.0, 520.0))
+        lineTo(Point(619.0, 657.0))
+        lineTo(Point(-10.0, 657.0))
+    }
+    shape(p.deep) {
+        moveTo(Point(75.0, 581.0))
+        cubicTo(Point(187.0, 580.0), Point(378.0, 461.0), Point(510.0, 495.0))
+        cubicTo(Point(334.0, 501.0), Point(534.0, 618.0), Point(630.0, 610.0))
+        lineTo(Point(600.0, 661.0))
+        lineTo(Point(75.0, 661.0))
+    }
+    for (_ in 0..58) {
+        val x = noise() * 600.0
+        val y = 498.0 + noise() * 139.0
+        line(x, y, x + noise() * 39.0, y - 4.0, p.haze.withAlpha(0.59), noise() + 0.8)
+    }
+    shape(p.ink) {
+        moveTo(Point(0.0, 540.0))
+        cubicTo(Point(239.0, 466.0), Point(286.0, 683.0), Point(619.0, 557.0))
+        lineTo(Point(619.0, 656.0))
+        lineTo(Point(0.0, 656.0))
+    }
+    if (model.foreground) {
+        palm(126.0, 539.0, 1.0, 1.0)
+        palm(192.0, 560.0, 0.64, -1.0)
+        palm(86.0, 539.0, 0.46, 1.0)
+    }
+}
+
+private fun Plate.palm(x: Double, y: Double, size: Double, side: Double) {
+    c.save()
+    try {
+        c.translate(x, y)
+        c.scale(size * side, size)
+        shape(p.ink) {
+            moveTo(Point(-13.0, 0.0))
+            quadraticTo(Point(-34.0, -92.0), Point(-2.0, -250.0))
+            lineTo(Point(9.0, -250.0))
+            quadraticTo(Point(-14.0, -91.0), Point(12.0, 0.0))
+        }
+        c.translate(1.0, -246.0)
+        for (direction in [-1.0, 1.0]) {
+            c.scale(direction, 1.0)
+            for (i in 0..5) {
+                c.save()
+                try {
+                    c.rotate(i.toDouble() * 0.45 - 1.46 + noise() * 0.28)
+                    frond(70.0 + noise() * 34.0)
+                } finally {
+                    c.restore()
+                }
+            }
+            c.scale(direction, 1.0)
+        }
+    } finally {
+        c.restore()
+    }
+}
+
+private fun Plate.frond(length: Double) {
+    shape(p.ink) {
+        moveTo(Point(0.0, 0.0))
+        quadraticTo(Point(length * 0.52, -34.0), Point(length, 16.0))
+        for (i in 1..11) {
+            val t = 1.0 - i.toDouble() / 12.0
+            val x = t * length
+            val y = 75.0 * t * t - 59.0 * t
+            lineTo(Point(x, y + 4.0))
+            lineTo(Point(x - 2.0, y + 5.0 + sin(t * 3.14) * 18.0))
+        }
+    }
+}

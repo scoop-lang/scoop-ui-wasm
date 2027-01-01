@@ -4,6 +4,8 @@
 
 `htmlView` 把真实的 HTML 子树放进 Scoop UI 的 Skia 场景。它返回普通的 `View`，可以放进行列布局、滚动容器、虚拟列表和弹层。文本选择、表单编辑、按钮和辅助功能仍使用浏览器的 DOM。
 
+**[在线体验 Poster Lab · Scoop UI × React](https://scoop-lang.github.io/scoop-ui-wasm/)**　拖动海报上的太阳，观察 React 滑块实时变化，再用滑块反向控制画布。
+
 只支持 `wasm32-unknown-wasmgc`。需要支持 [HTML in Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) 和相应 GPU 上传接口的浏览器。运行时逐项检测能力，缺少接口或选用 Raster 时显示调用方提供的 Scoop 视图。
 
 ## 运行示例
@@ -20,6 +22,19 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory target/site
 用 `WEBGPU=1 scripts/build-example.sh` 构建包含 Graphite 的版本。浏览器需要 GPU 支持和安全上下文。通过 [WebGPU](http://127.0.0.1:8080/?renderer=webgpu)、[WebGL 2](http://127.0.0.1:8080/?renderer=webgl2) 或 [Raster 回退](http://127.0.0.1:8080/?renderer=raster) 比较相同场景。
 
 HTML 编辑器使用浏览器字体。示例的 Scoop 标签仅内置 Roboto。需要在标签中显示中文时，可运行 `scripts/build-example.sh --web-resource /path/to/NotoSansCJKsc-Regular.otf`，分发时附上所用字体的许可。
+
+## React 互操作示例
+
+[在线打开 Poster Lab](https://scoop-lang.github.io/scoop-ui-wasm/) · [示例源码和操作说明](examples/react-studio/README.md)
+
+Scoop UI 绘制海报并处理拖动，两个 React 根组件通过 `htmlView` 显示工具栏和属性面板。打开「联动记录」后拖动太阳，可以看到传给 React 的坐标。
+
+```sh
+scripts/build-react-studio.sh
+python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
+```
+
+用支持 HTML in Canvas 的 Chrome 打开 [本地编辑器](http://127.0.0.1:4173/)。首次构建需要 npm 和中文字体，脚本会自动准备依赖。
 
 ## 接入与验证
 
