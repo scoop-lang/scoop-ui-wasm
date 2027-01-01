@@ -6,6 +6,8 @@
 
 **[在线体验 Poster Lab · Scoop UI × React](https://scoop-lang.github.io/scoop-ui-wasm/)**　在海报里的 React 登机牌上拖动飞机、改姓名、点爱心，或试试「遮挡演示」。
 
+**[在线体验 Orbit Press · 在 React 中使用 Scoop UI](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/)**　在 React 面板里调整图形、配色和标题。拖动 Scoop UI 海报上的圆点，面板坐标会同步更新。
+
 目标为 `wasm32-unknown-wasmgc`。首次挂载 `htmlView` 时，库会检查 [HTML in Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) 和当前渲染器的纹理上传接口。原生支持时不请求补丁。缺少接口时按需加载本地 [Underglass](https://www.npmjs.com/package/@underglass/html-in-canvas-polyfill)，加载或安装失败后显示调用方提供的 `fallback`。Raster 直接显示 `fallback`。
 
 ## 运行示例
@@ -35,6 +37,12 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 ```
 
 用 Firefox 或 Chrome 打开 [本地编辑器](http://127.0.0.1:4173/)。首次构建还会准备中文字体。HTML 控件不可用时仍可切换海报模板。
+
+## JavaScript 绑定与 React 组件
+
+[Orbit Press](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/) 在 React 中使用生成的 `<OrbitPrint>` 组件。在[组件实验室](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/#lab)点击任意一行星星，可以观察 React、Vue、Svelte 与原生 DOM 里的同一个 Scoop UI 评分组件同步变化。普通画布挂载无需启用 HTML in Canvas。
+
+[绑定生成器和本地运行说明](js-binding/README.md)介绍了如何用 `@JsExport` 和 Scoop LSP 生成独立的 JS SDK、DOM 宿主与带 TypeScript 声明的 React 入口。Vue 和 Svelte 提供最小绑定示例。
 
 ## 接入与验证
 
