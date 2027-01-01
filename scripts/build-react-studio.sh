@@ -5,6 +5,7 @@ demo=examples/react-studio
 site=target/react-studio
 modules=$demo/node_modules
 mkdir -p "$site/licenses" target/fonts
+scripts/copy-underglass.sh "$site"
 if [[ ! -x "$modules/.bin/esbuild" ]]; then
   npm ci --prefix "$demo" --ignore-scripts --no-audit --no-fund
 fi

@@ -70,7 +70,7 @@ function FlightPath({progress,send}) {
     return () => input.removeEventListener("touchstart",prevent);
   },[]);
 
-  // Chrome maps captured pointer offsets through the inverse canvas transform.
+  // The browser maps captured pointer offsets through the inverse canvas transform.
   // Convert the ticket's 2x CSS zoom to the layout units of offsetWidth.
   const localX = e => e.nativeEvent.offsetX / e.currentTarget.currentCSSZoom;
   const commit = next => {
@@ -208,7 +208,7 @@ export function PassSettings({model,send}) {
   </div>;
 }
 
-// HTML in Canvas only accepts images from the same canvas. Ask Chrome for
+// HTML in Canvas only accepts images from the same canvas. Make
 // a fresh 2D print of the ticket without viewport clipping or a text caret.
 export async function printTicket(canvas,signal) {
   const original = canvas.querySelector("[data-scoop-html=ticket]");

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p target/site/licenses
+scripts/copy-underglass.sh target/site
 cp examples/html-view/index.html target/site/
 cp examples/html-view/Roboto-LICENSE.txt examples/html-view/licenses/* target/site/licenses/
 if [[ ${WEBGPU:-0} == 1 ]]; then

@@ -16,7 +16,7 @@ supported-targets = ["wasm32-unknown-wasmgc"]
 "scoop:scoop.ui" = "0.2.0"
 "scoop:scoop.surface" = "0.2.1"
 "scoop:scoop.window" = "0.2.2"
-"scoop:scoop.ui.wasm" = { version = "0.1.1", path = "../../src/scoop.ui.wasm" }
+"scoop:scoop.ui.wasm" = { version = "0.1.2", path = "../../src/scoop.ui.wasm" }
 
 [[native.sources]]
 path = "native/download.c"

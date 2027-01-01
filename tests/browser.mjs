@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { siteServer } from "./site.mjs";
-import { chromium } from "playwright-core";
+import { siteServer, launchBrowser, openExample, presented, wheelDriver } from "./site.mjs";
 import { PNG } from "pngjs";
 
 const server = siteServer("target/site");
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH || undefined,
-  args: process.env.CI ? ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] : []
-});
+const {browser, cdp} = await launchBrowser();
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const url = "http://127.0.0.1:" + server.address().port;
 
@@ -21,47 +17,50 @@ async function run(renderer, ratio, test, unsupported = false) {
   page.on("console", message => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.addInitScript(disable => {
+  await page.addInitScript(() => {
     const proto = HTMLCanvasElement.prototype;
-    if (disable) proto.captureElementImage = undefined;
     const live = new Set();
     window.liveImages = () => live.size;
-    const capture = proto.captureElementImage;
-    if (capture) proto.captureElementImage = function(...args) {
-      const image = capture.apply(this,args);
-      live.add(image);
-      const close = image.close.bind(image);
-      image.close = () => { live.delete(image); close(); };
-      return image;
-    };
-    const clear = proto.clearElementGeometry;
-    if (clear) proto.clearElementGeometry = function(element) {
-      delete element.projection;
-      return clear.call(this,element);
-    };
-    const update = proto.updateElementGeometry;
-    if (update) proto.updateElementGeometry = function(element, options) {
-      const m = options.canvasTransform;
-      element.projection = {x:m.e, y:m.f, a:m.a, b:m.b, clip:options.canvasClip};
-      return update.call(this,element,options);
+    const instrument = () => {
+      const capture = proto.captureElementImage;
+      if (capture) proto.captureElementImage = function(...args) {
+        const image = capture.apply(this,args);
+        live.add(image);
+        const close = image.close.bind(image);
+        image.close = () => { live.delete(image); close(); };
+        return image;
+      };
+      const clear = proto.clearElementGeometry;
+      if (clear) proto.clearElementGeometry = function(element) {
+        delete element.projection;
+        return clear.call(this,element);
+      };
+      const update = proto.updateElementGeometry;
+      if (update) proto.updateElementGeometry = function(element, options) {
+        const m = options.canvasTransform;
+        element.projection = {x:m.e, y:m.f, a:m.a, b:m.b, clip:options.canvasClip};
+        return update.call(this,element,options);
+      };
+      for (const [object,key] of [[WebGL2RenderingContext.prototype,"texElementSubImage2D"],
+          [window.GPUQueue?.prototype,"drawElementImageToTexture"]]) {
+        const fn = object?.[key];
+        if (fn) object[key] = function(...args) {
+          window.uploads++;
+          window.uploadScale = devicePixelRatio;
+          return fn.apply(this,args);
+        };
+      }
     };
     window.uploads = 0;
-    for (const [object,key] of [[WebGL2RenderingContext.prototype,"texElementSubImage2D"],
-        [window.GPUQueue?.prototype,"drawElementImageToTexture"]]) {
-      const fn = object?.[key];
-      if (fn) object[key] = function(...args) {
-        window.uploads++;
-        window.uploadScale = devicePixelRatio;
-        return fn.apply(this,args);
-      };
-    }
+    if (proto.captureElementImage) instrument();
+    else addEventListener("paint",instrument,{capture:true,once:true});
     window.editor = () => document.querySelector("[data-scoop-html=editor]");
     window.notes = () => document.querySelector("[data-scoop-html=notes]");
-  }, unsupported);
+  });
   try {
-    await page.goto(url + "/?renderer=" + renderer);
-    await page.waitForFunction(() => !!window.app);
-    assert.equal(await page.evaluate(() => app.renderer), renderer);
+    const wheel = await wheelDriver(page);
+    const checkPolyfill = await openExample(page,url,renderer,
+      unsupported && 'throw Error("polyfill unavailable")');
     assert.equal(await page.locator("canvas").count(), 1);
     if (!unsupported && renderer !== "raster")
       await page.waitForFunction(() => editor()?.projection && !editor().inert &&
@@ -70,13 +69,14 @@ async function run(renderer, ratio, test, unsupported = false) {
       assert.equal(await page.locator("[drawable]").count(), 0);
       assert.equal(await page.evaluate(() => uploads), 0);
     }
-    await test(page);
+    await test(page,wheel);
     const exit = await page.evaluate(async () => { app.close(); return await app.done; });
     assert.equal(exit, 0);
-    assert.equal(await page.locator("[drawable]").count(), 0);
+    await checkPolyfill();
     assert.equal(await page.locator("canvas").getAttribute("content"), null);
     assert.equal(await page.evaluate(() => liveImages()), 0, "each ElementImage must be closed");
-    assert.deepEqual(errors, []);
+    if (test === uploadErrorTest) assert.match(errors.join("").trim(),/^Texture import failed$/);
+    else assert.deepEqual(errors, []);
     console.log("PASS", name);
   } catch (error) {
     console.error("FAIL", name, errors, await page.locator("p").textContent());
@@ -88,6 +88,7 @@ async function run(renderer, ratio, test, unsupported = false) {
 }
 
 async function sample(page, x, y, session) {
+  await presented(page);
   const image = PNG.sync.read(session ?
     Buffer.from((await session.send("Page.captureScreenshot")).data,"base64") :
     await page.screenshot({scale:"css"}));
@@ -95,6 +96,16 @@ async function sample(page, x, y, session) {
   const start = (image.width*Math.round(y*ratio)+Math.round(x*ratio))*4;
   return Array.from(image.data.subarray(start,start+3));
 }
+
+async function fallbackTest(page) {
+  await page.getByRole("button",{name:"Mount / unmount"}).waitFor();
+  await presented(page);
+  // The editor's Scoop fallback draws a dark label on a white background.
+  const image = PNG.sync.read(await page.screenshot({clip:{x:78,y:113,width:225,height:22}}));
+  const ink = image.data.filter((value,i) => i % 4 === 0 && value < 128).length;
+  assert.ok(ink > 50 && ink < image.width * image.height / 2, "visible fallback text");
+}
+
 // Start another complete instance in this document. A failed factory, shutdown
 // or reused numeric handle on that canvas must not affect the first instance.
 async function isolationTest(page) {
@@ -135,6 +146,51 @@ async function isolationTest(page) {
   console.log("Independent canvas lifetimes:", rounds);
 }
 
+// A failed WebGL upload must still reach HtmlStatus.Failed and drop just
+// the failed editor. Generate INVALID_OPERATION with a mismatched texture target.
+async function uploadErrorTest(page) {
+  await page.evaluate(() => {
+    const gl = document.querySelector("canvas").getContext("webgl2");
+    const upload = gl.texElementSubImage2D;
+    gl.texElementSubImage2D = function(...args) {
+      this.texElementSubImage2D = upload;
+      upload.apply(this,args);
+      this.bindTexture(this.TEXTURE_CUBE_MAP,this.getParameter(this.TEXTURE_BINDING_2D));
+    };
+    editor().querySelector("button").textContent = "Repaint";
+  });
+  await page.waitForFunction(() => !editor() && notes()?.projection && !notes().inert);
+}
+
+async function closeWhileLoading() {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(() => {
+      const proto = HTMLCanvasElement.prototype;
+      proto.captureElementImage = undefined;
+      window.loads = window.installs = 0;
+      proto.scoopHtmlPolyfill = () => {
+        loads++;
+        return new Promise(resolve => {
+          window.finish = () => resolve({install() { installs++; }});
+        });
+      };
+    });
+    await page.goto(url + "/?renderer=webgl2");
+    await page.waitForFunction(() => window.app && window.finish);
+    assert.deepEqual(await page.evaluate(async () => {
+      app.close();
+      const code = await app.done;
+      finish();
+      await new Promise(resolve => setTimeout(resolve,0));
+      return [code,loads,installs,document.querySelectorAll("[drawable]").length];
+    }),[0,1,0,0]);
+    console.log("PASS close while loading");
+  } finally {
+    await page.close();
+  }
+}
+
 async function soakTest(page) {
   await page.mouse.move(150,140);
   await page.waitForTimeout(400);
@@ -151,8 +207,9 @@ async function soakTest(page) {
 }
 
 async function editorTest(page) {
-  const session = await page.context().newCDPSession(page);
-  const exposed = async () => (await session.send("Accessibility.getFullAXTree")).nodes
+  const session = cdp && await page.context().newCDPSession(page);
+  const exposed = async () => !session ? page.getByRole("textbox",{name:"Native name"}).count() :
+    (await session.send("Accessibility.getFullAXTree")).nodes
     .filter(node => !node.ignored && node.name?.value === "Native name" &&
       node.role?.value === "textbox").length;
   assert.equal(await exposed(),1);
@@ -248,20 +305,23 @@ async function layerTest(page) {
   // Inside the upper bounding box, outside its rounded clip.
   await mouse.click(114,156);
   await page.waitForFunction(() => document.activeElement === editor().querySelector("input"));
-  const session = await page.context().newCDPSession(page);
-  await session.send("Input.imeSetComposition",{text:"shuru",selectionStart:5,selectionEnd:5});
-  assert.equal(await page.evaluate(() => document.activeElement.value),"shuru");
-  await session.send("Input.insertText",{text:"输入"});
+  if (!cdp) await page.keyboard.insertText("输入");
+  else {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.imeSetComposition",{text:"shuru",selectionStart:5,selectionEnd:5});
+    assert.equal(await page.evaluate(() => document.activeElement.value),"shuru");
+    await session.send("Input.insertText",{text:"输入"});
+  }
   assert.equal(await page.evaluate(() => editor().querySelector("input").value),"输入");
   // Exercise shutdown while native focus is still inside the drawable.
 }
 
-async function virtualTest(page) {
+async function virtualTest(page,wheel) {
   await page.mouse.click(622,443);
   await page.waitForFunction(() => !editor() && document.querySelector("[data-scoop-html=row]:not([inert])"));
   await page.mouse.move(150,138);
   for (const [dy, index] of [[6000,100],[60000,999],[-60000,0],[120,8],[-120,0]]) {
-    await page.mouse.wheel(0,dy);
+    await wheel(dy);
     await page.waitForFunction(i => [...document.querySelectorAll("[data-scoop-html=row]")]
       .some(el => !el.inert && el.textContent === "HTML row " + i), index);
     const counts = await page.evaluate(() => {
@@ -329,7 +389,7 @@ async function touchPanTest(page) {
   assert.equal(await page.evaluate(() => editor().querySelector("button").textContent),"Expand");
 }
 
-async function managedScrollTest(page) {
+async function managedScrollTest(page,wheel) {
   const {mouse} = page;
   const initial = await page.evaluate(() => {
     window.initialNotes = notes();
@@ -344,7 +404,7 @@ async function managedScrollTest(page) {
   await page.waitForFunction(() => notes().firstChild.style.scrollSnapType === "none");
   await mouse.move(initial.x,initial.y);
   // One 40 px wheel crossing a boundary with 12 px left inside.
-  await mouse.wheel(0,40);
+  await wheel(40);
   await page.waitForFunction(y => notes().projection?.y < y,initial.outer);
   const end = await page.evaluate(() => [notes() === initialNotes,notes().firstChild.scrollTop,
     notes().projection.y]);
@@ -353,12 +413,12 @@ async function managedScrollTest(page) {
   await page.waitForFunction(() => notes().firstChild.style.scrollSnapType === "y mandatory");
 }
 
-async function scrollTest(page) {
+async function scrollTest(page,wheel) {
   await page.mouse.move(144,142);
   await page.waitForTimeout(300);
   const before = await page.evaluate(() => [uploads,editor().projection.y]);
   await page.evaluate(() => addEventListener("wheel", e => { window.delta = e.deltaY; }, {capture:true,once:true}));
-  await page.mouse.wheel(0,65);
+  await wheel(65);
   await page.waitForFunction(() => editor().projection.clip.y > 0);
   const after = await page.evaluate(() => [uploads,editor().projection,delta]);
   assert.equal(after[0],before[0],"pure scrolling must not upload a texture");
@@ -366,14 +426,14 @@ async function scrollTest(page) {
   assert.ok(Math.abs(after[1].clip.y+after[1].y-24) < 1);
   await page.mouse.move(137,284);
   const position = await page.evaluate(() => notes().projection.y);
-  await page.mouse.wheel(0,50);
+  await wheel(50);
   await page.waitForFunction(() => notes().firstChild.scrollTop > 0);
   assert.equal(await page.evaluate(() => notes().projection.y),position);
   await page.evaluate(() => { notes().firstChild.scrollTop = 1000; });
-  await page.mouse.wheel(0,100);
+  await wheel(100);
   await page.waitForFunction(() => editor().inert && notes().projection.y < 190);
   await page.mouse.move(120,102);
-  await page.mouse.wheel(0,-360);
+  await wheel(-360);
   await page.waitForFunction(() => !editor().inert && editor().projection.clip.y === 0);
   await page.evaluate(() => {
     window.loss = document.querySelector("canvas").getContext("webgl2").getExtension("WEBGL_lose_context");
@@ -389,7 +449,7 @@ async function scrollTest(page) {
 }
 
 try {
-  console.log("Chromium", browser.version());
+  console.log(browser.browserType().name(), browser.version());
   await run("webgl2", 1, editorTest);
   await run("webgl2", 1, pendingGeometryTest);
   await run("webgl2", 1, layerTest);
@@ -397,18 +457,20 @@ try {
   await run("webgl2", 1, isolationTest);
   if (process.env.STRESS) await run("webgl2", 1, soakTest);
   await run("webgl2", 1, managedScrollTest);
-  await run("webgl2", 1, densityTest);
+  if (cdp) await run("webgl2", 1, densityTest);
   await run("webgl2", 1.25, scrollTest);
-  await run("webgl2", 1.5, touchPanTest);
+  if (cdp) await run("webgl2", 1.5, touchPanTest);
   await run("webgl2", 2, async function touch(page) {
     await page.touchscreen.tap(288,172);
     await page.waitForFunction(() => editor().offsetHeight > 96);
   });
-  await run("raster", 1, async () => {});
-  await run("webgl2", 1, async () => {}, true);
+  await run("raster", 1, fallbackTest);
+  await run("webgl2", 1, fallbackTest, true);
+  await run("webgl2", 1, uploadErrorTest);
+  await closeWhileLoading();
   if (process.env.TEST_WEBGPU) {
     await run("webgpu", 1, editorTest);
-    await run("webgpu", 1, densityTest);
+    if (cdp) await run("webgpu", 1, densityTest);
   }
 } finally {
   await browser.close();

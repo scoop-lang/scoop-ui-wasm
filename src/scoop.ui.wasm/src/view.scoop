@@ -157,7 +157,7 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
         start()
     }
 
-    private fun start() {
+    private fun start(resuming: Boolean = false) {
         failed = false
         ready = false
         projected = None
@@ -179,7 +179,7 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
         area.focusable = !area.ignoreSelf
         scope
             .dispatch {
-                if (id == current)
+                if (id == current && (!resuming || current == 0))
                     config
                         .onStatus(if (current == 0) HtmlStatus.Unavailable else HtmlStatus.Loading)
             }
@@ -230,6 +230,12 @@ private class HtmlView(private val props: Props<Configuration>, scope: Component
 
     private fun receive(event: WebElementEvent): Boolean {
         when (event.kind) {
+            "remount" -> {
+                stop()
+                start(resuming = true)
+                scope.requestLayout()
+            }
+
             "paint" -> {
                 revision = event.x.toInt()
                 pixelsX = event.width.toInt()
