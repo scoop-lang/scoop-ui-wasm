@@ -1,6 +1,6 @@
 # scoop.ui.wasm
 
-在 Scoop UI 的 Wasm GC 画布中显示真实 HTML。目标为 `wasm32-unknown-wasmgc`。应用在现有的 `[dependencies]` 中加入 `"scoop:scoop.ui.wasm" = "0.1.0"`，在入口初始化画布时选择 `renderer: "auto"`、`"webgl2"` 或 `"webgpu"`。
+在 Scoop UI 的 Wasm GC 画布中显示真实 HTML。目标为 `wasm32-unknown-wasmgc`。应用在现有的 `[dependencies]` 中加入 `"scoop:scoop.ui.wasm" = "0.1.1"`，在入口初始化画布时选择 `renderer: "auto"`、`"webgl2"` 或 `"webgpu"`。
 
 ## 最小用法
 
