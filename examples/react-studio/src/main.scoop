@@ -5,6 +5,7 @@ import scoop.graphics.text.FontCollection
 import scoop.ui.*
 import scoop.ui.wasm.*
 import scoop.json.*
+import scoop.math.hypot
 
 fun main(): Int = try {
     runUiApplication("Poster Lab", { scope -> Studio(scope) })
@@ -13,6 +14,84 @@ fun main(): Int = try {
     error.printStackTrace()
     1
 }
+
+internal struct Ticket(
+    val passenger: String = "Alex Chen",
+    val favorite: Boolean = false,
+    val left: Double = 53.0,
+    val top: Double = 67.0,
+    val size: Double = 100.0,
+    val angle: Double = -7.0,
+    val front: Boolean = false,
+    val visible: Boolean = true,
+    val seal: Boolean = true,
+    val progress: Double = 50.0
+) {
+    fun move(x: Double, y: Double): Ticket = Ticket(
+        passenger, favorite,
+        limit(x, 5.0, 95.0), limit(y, 5.0, 78.0), size, angle, front, visible, seal, progress
+    )
+    fun home(scene: Int): Ticket {
+        val pose = initialTicket(scene)
+        return Ticket(
+            passenger,
+            favorite,
+            pose.left,
+            pose.top,
+            pose.size,
+            pose.angle,
+            front,
+            visible,
+            seal,
+            progress
+        )
+    }
+    // Align the actual heart button with the Scoop postmark for a repeatable hit test.
+    private fun heart(): Point = matrix().map(Point(220.5, 24.5))
+    fun cover(scene: Int): Ticket {
+        val spot = sealCenter(scene)
+        val pose = Ticket(passenger, favorite, 0.0, 0.0, 92.0, 27.0, progress = progress)
+        val heart = pose.heart()
+        return pose.move((spot.x - heart.x) / 6.0, (spot.y - heart.y) / 8.0)
+    }
+    fun aligned(scene: Int): Boolean {
+        val spot = sealCenter(scene)
+        val button = heart()
+        return visible && seal && hypot(spot.x - button.x, spot.y - button.y) < 10.0
+    }
+    fun flip(): Ticket = Ticket(
+        passenger,
+        favorite,
+        left,
+        top,
+        size,
+        angle,
+        !front,
+        visible,
+        seal,
+        progress
+    )
+    fun patch(fields: JsonValue): Ticket = Ticket(
+        fields["passenger"]?.asString() ?: passenger, fields["favorite"]?.asBoolean() ?: favorite,
+        fields["left"]?.asDouble() ?: left, fields["top"]?.asDouble() ?: top,
+        fields["size"]?.asDouble() ?: size, fields["angle"]?.asDouble() ?: angle,
+        fields["front"]?.asBoolean() ?: front, fields["visible"]?.asBoolean() ?: visible,
+        fields["seal"]?.asBoolean() ?: seal,
+        limit(fields["progress"]?.asDouble() ?: progress, 0.0, 100.0)
+    )
+
+    // The same affine map positions the HtmlView, its grip and the print image.
+    fun matrix(): Transform {
+        val k = size / 100.0
+        return Transform
+            .translation(-160.0, -73.0)
+            .then(Transform.scale(k, k))
+            .then(Transform.rotation(radians(angle)))
+            .then(Transform.translation(left * 6.0, top * 8.0))
+    }
+}
+
+internal fun radians(degrees: Double): Double = degrees * 0.017453292519943295
 
 internal class Poster(
     val scene: Int,
@@ -24,7 +103,8 @@ internal class Poster(
     val radius: Double,
     val birds: Boolean = true,
     val grain: Boolean = true,
-    val foreground: Boolean = true
+    val foreground: Boolean = true,
+    val ticket: Ticket = initialTicket(scene)
 ) {
     fun sameAs(other: Poster): Boolean = scene ==
         other.scene &&
@@ -45,11 +125,18 @@ internal class Poster(
         grain ==
         other.grain &&
         foreground ==
-        other.foreground
+        other.foreground &&
+        ticket ==
+        other.ticket
 
     fun move(x: Double, y: Double): Poster = Poster(
         scene, title, subtitle, palette, limit(x, 12.0, 88.0), limit(y, 12.0, 47.0),
-        radius, birds, grain, foreground
+        radius, birds, grain, foreground, ticket
+    )
+
+    fun withTicket(value: Ticket): Poster = Poster(
+        scene, title, subtitle, palette, x, y, radius,
+        birds, grain, foreground, value
     )
 
     // React sends patches so a late input event cannot replace unrelated state.
@@ -58,10 +145,25 @@ internal class Poster(
         fields["palette"]?.asLong()?.toInt() ?: palette,
         fields["x"]?.asDouble() ?: x, fields["y"]?.asDouble() ?: y,
         fields["radius"]?.asDouble() ?: radius, fields["birds"]?.asBoolean() ?: birds,
-        fields["grain"]?.asBoolean() ?: grain, fields["foreground"]?.asBoolean() ?: foreground
+        fields["grain"]?.asBoolean() ?: grain, fields["foreground"]?.asBoolean() ?: foreground,
+        ticket.patch(fields)
     )
 
-    fun json(): String {
+    fun ticketJson(): String {
+        val design = this
+        return Json
+            .stringify(
+                jsonObject {
+                    add("scene", JsonValue.fromLong(design.scene.toLong()))
+                    add("palette", JsonValue.fromLong(design.palette.toLong()))
+                    add("passenger", JsonValue.fromString(design.ticket.passenger))
+                    add("favorite", JsonValue.fromBoolean(design.ticket.favorite))
+                    add("progress", JsonValue.fromDouble(design.ticket.progress))
+                }
+            )
+    }
+
+    fun json(camera: Camera): String {
         val design = this
         return Json
             .stringify(
@@ -76,6 +178,19 @@ internal class Poster(
                     add("birds", JsonValue.fromBoolean(design.birds))
                     add("grain", JsonValue.fromBoolean(design.grain))
                     add("foreground", JsonValue.fromBoolean(design.foreground))
+                    add("passenger", JsonValue.fromString(design.ticket.passenger))
+                    add("favorite", JsonValue.fromBoolean(design.ticket.favorite))
+                    add("progress", JsonValue.fromDouble(design.ticket.progress))
+                    add("size", JsonValue.fromDouble(design.ticket.size))
+                    add("angle", JsonValue.fromDouble(design.ticket.angle))
+                    add("left", JsonValue.fromDouble(design.ticket.left))
+                    add("top", JsonValue.fromDouble(design.ticket.top))
+                    add("front", JsonValue.fromBoolean(design.ticket.front))
+                    add("visible", JsonValue.fromBoolean(design.ticket.visible))
+                    add("seal", JsonValue.fromBoolean(design.ticket.seal))
+                    add("aligned", JsonValue.fromBoolean(design.ticket.aligned(design.scene)))
+                    add("zoom", JsonValue.fromDouble(camera.zoom))
+                    add("tilt", JsonValue.fromDouble(camera.tilt))
                 }
             )
     }
@@ -85,14 +200,23 @@ internal fun limit(n: Double, low: Double, high: Double): Double = if (n < low)
     low
 else if (n > high) high else n
 
+internal fun initialTicket(scene: Int): Ticket = when (scene) {
+    1 -> Ticket(left = 39.0, top = 68.0, angle = 6.0)
+    2 -> Ticket(left = 61.0, top = 66.0, angle = -7.0)
+    else -> Ticket()
+}
+
 internal fun preset(index: Int): Poster = when (index) {
     1 -> Poster(1, "ALPS", "DOLOMITES, ITALY", 1, 31.0, 22.0, 13.0)
     2 -> Poster(2, "SAHARA", "MERZOUGA, MOROCCO", 2, 60.0, 31.0, 20.0)
     else -> Poster(0, "SANTORINI", "CYCLADES, GREECE", 0, 69.0, 26.0, 17.0)
 }
 
+internal struct Camera(val zoom: Double = 100.0, val tilt: Double = 0.0)
+
 private class Studio(scope: ComponentScope) : Component(scope) {
     private var poster by state(preset(0))
+    private var camera by state(Camera())
     private val undo = ArrayList<Poster>()
     private val redo = ArrayList<Poster>()
     private var editing = ""
@@ -122,7 +246,26 @@ private class Studio(scope: ComponentScope) : Component(scope) {
         when (event["type"]!!.asString()) {
             "patch" -> replace(poster.patch(event["fields"]!!), event["group"]?.asString() ?: "")
             "finish" -> editing = ""
-            "reset" -> replace(preset(poster.scene))
+            "home" -> replace(poster.withTicket(poster.ticket.home(poster.scene)))
+
+            "cover" -> {
+                camera = Camera()
+                replace(poster.withTicket(poster.ticket.cover(poster.scene)))
+            }
+
+            "view" -> {
+                val fields = event["fields"]!!
+                camera = Camera(
+                    fields["zoom"]?.asDouble() ?: camera.zoom,
+                    fields["tilt"]?.asDouble() ?: camera.tilt
+                )
+            }
+
+            "reset" -> {
+                camera = Camera()
+                replace(preset(poster.scene))
+            }
+
             "undo" -> restore(undo, redo)
             "redo" -> restore(redo, undo)
 
@@ -141,6 +284,7 @@ private class Studio(scope: ComponentScope) : Component(scope) {
         val bar = Json
             .stringify(
                 jsonObject {
+                    add("visible", JsonValue.fromBoolean(model.ticket.visible))
                     add("undo", JsonValue.fromBoolean(history.undo.size > 0L))
                     add("redo", JsonValue.fromBoolean(history.redo.size > 0L))
                     add("exported", JsonValue.fromLong(history.exported.toLong()))
@@ -151,26 +295,60 @@ private class Studio(scope: ComponentScope) : Component(scope) {
             key = ViewKey.Text("toolbar"), onEvent = { value -> receive(value) }
         )
         val inspector = htmlView(
-            "inspector", model.json(), height = HtmlExtent.Fill,
+            "inspector", model.json(camera), height = HtmlExtent.Fill,
             key = ViewKey.Text("inspector"), scroll = HtmlScroll.Contained, onEvent = { value ->
                 receive(value)
             }
         )
-        val actions = Workspace(
-            model, paper, { index -> replace(preset(index)) },
-            { x, y -> replace(poster.move(x, y), "canvas") }, { editing = "" }
+        val pass = htmlView(
+            "ticket", model.ticketJson(), height = HtmlExtent.Fill,
+            key = ViewKey.Text("ticket"), onEvent = { value -> receive(value) }
         )
-        return element(actions, ::WorkspaceView, [header, inspector])
+        val actions = Workspace(
+            model, paper, camera, { index ->
+                camera = Camera();
+                replace(preset(index))
+            },
+            { x, y -> replace(poster.move(x, y), "canvas") },
+            { x, y -> replace(poster.withTicket(poster.ticket.move(x, y)), "drag-ticket") },
+            { replace(poster.withTicket(poster.ticket.flip())) }, { editing = "" }
+        )
+        val stage = element(actions, ::PosterStage, [pass])
+        return element(actions, ::WorkspaceView, [header, inspector, stage])
     }
 }
 
 private fun exportPoster(model: Poster, fonts: FontCollection, paper: Image) {
+    val ticket = if (model.ticket.visible) {
+        val pixels = MutableArray<Byte>(640L * 292L * 4L) { _ -> 0.toByte() }
+        @Unsafe {
+            pixels
+                .withDataPointer { ptr, count ->
+                    @Unsafe {
+                        copyBoardingPass(ptr, count.toInt())
+                    }
+                }
+        }
+        Some(Image.fromRgba(640, 292, pixels.toArray()))
+    } else
+        None
+    try {
+        savePoster(model, fonts, paper, ticket)
+    } finally {
+        ticket?.close()
+    }
+}
+
+@Extern(name = "studio_copy_ticket")
+private fun copyBoardingPass(ptr: Ptr<Byte>, count: Int) !{}
+
+private fun savePoster(model: Poster, fonts: FontCollection, paper: Image, ticket: Image?) {
     val data = RasterSurface(1200, 1600)
         .use { target ->
             target
                 .draw { canvas ->
                     canvas.scale(2.0, 2.0)
-                    drawPoster(canvas, model, fonts, paper)
+                    drawPoster(canvas, model, fonts, paper, ticket)
                 }
             target.snapshot().use { image -> image.encodePng() }
         }

@@ -12,7 +12,7 @@
 先更新库清单版本并等待 main 的 CI 通过。手动运行 Release 只创建候选包，使用模拟的本地 S3 验证发布、重试和冲突处理。它不会向 R2 写入。
 
 ```sh
-gh workflow run release.yml --ref main -f tag=scoop/scoop.ui.wasm/v0.1.0
+gh workflow run release.yml --ref main -f tag=scoop/scoop.ui.wasm/v0.1.1
 gh run list -w release.yml -L 1
 ```
 

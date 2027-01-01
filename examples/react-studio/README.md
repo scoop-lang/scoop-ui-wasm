@@ -1,6 +1,6 @@
 # Poster Lab · Scoop UI × React
 
-[在线打开 Poster Lab](https://scoop-lang.github.io/scoop-ui-wasm/)，用同一张 Wasm GC 画布编辑圣托里尼、阿尔卑斯和撒哈拉三张旅行海报。图形由 Scoop 绘制，真实的 React 组件负责表单和工具栏。编辑记录只保存在当前页面，刷新后恢复默认模板。
+[在线打开 Poster Lab](https://scoop-lang.github.io/scoop-ui-wasm/)，用同一张 Wasm GC 画布编辑圣托里尼、阿尔卑斯和撒哈拉三张旅行海报。图形由 Scoop 绘制，票根、表单和工具栏都是通过 `htmlView` 嵌入的 React 组件。编辑记录只保存在当前页面，刷新后恢复默认模板。
 
 ## 在本机运行
 
@@ -15,20 +15,23 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 
 构建脚本会在本示例目录安装锁定的 npm 依赖。它优先复用相邻 `scoop-ui` 仓库的中文字体，缺少时从固定提交下载并校验。应用运行时只加载本地资源。修改 JSX 或 CSS 后可单独执行 `npm run bundle --prefix examples/react-studio` 并刷新页面。
 
-## 试试双向操作
+## 在海报里操作 React
 
-1. 在右侧 React 面板输入中文标题、换配色、关掉帆船，观察中心的 Scoop 画布。
-2. 拖动画面中的太阳，观察海面反光和 React 滑块的位置。试试用滑块反向控制太阳。
-3. 打开「联动记录」，再换一张模板或点「随机灵感」。面板会列出消息方向、对应的 React 组件和变化的字段，最多保留 30 条。切换模板后再回「设计参数」，检查前景图层的名称。
-4. 点撤销或重做。一次拖动会合并为一步。导出得到 1200 × 1600 的 PNG，只有海报本身。文字输入框外可用 Ctrl 或 ⌘ 配合 Z、Shift+Z、S 操作。
-5. 缩窄窗口，模板移到顶部，属性面板在海报下方独立滚动。
+1. 在 **React Air** 票面上沿航线拖动飞机，松手后右侧面板会显示新的航程百分比。也可以点击航线定位，用方向键微调。拖动票头、两侧机场代码或条形码可以移动整张票根。在右侧改变票根尺寸和角度，再试试拖飞机。
+2. 点击「遮挡演示」。Scoop UI 的圆形邮戳会盖住 React 爱心。点一下邮戳，票根会移到前面。再点同一位置，就能操作收藏按钮。
+3. 点击「移到边缘」。画框会裁掉票根右半边，仍能编辑露出的姓名。点击「票根归位」恢复该模板的票根位置、大小和角度。
+4. 在「海报视图」中选 150% 或 200%，在画面或票面上滚动，再调整整张海报的倾斜角度。点击「适应窗口」恢复视图。滚动、缩放和倾斜只影响预览。
+5. 在「设计参数」中修改标题、配色和景物。打开「联动记录」再拖动飞机、编辑乘客姓名或点击爱心，查看最近 30 条数据变化。
+6. 点撤销或重做。一次拖动会合并为一步。导出得到 1200 × 1600 的 PNG，包含飞机位置、票面文字、图层顺序和画框裁剪。文字输入框外可用 Ctrl 或 ⌘ 配合 Z、Shift+Z、S 操作。
 
 ## 代码入口
 
-- [main.scoop](src/main.scoop) 持有海报状态和撤销栈。两个带稳定键的 `htmlView` 分别接收工具栏状态和海报数据。React 只提交变动字段或操作名。
-- [workspace.scoop](src/workspace.scoop) 通过 Scoop UI 的测量和放置接口安排两个子视图，处理模板选择、指针拖动和窗口变化。
-- [app.jsx](web/app.jsx) 在 `canvas.scoopHtmlViews` 中登记两个工厂。每个工厂挂载一次 React 根，在 `update` 中更新 props，在 `dispose` 中卸载。快捷键监听随挂载信号自动移除。输入法组合期间保留 DOM 的编辑状态。
-- [poster.scoop](src/poster.scoop) 为缩略图、预览和 PNG 导出提供相同的绘制函数。场景分别定义在 [santorini.scoop](src/santorini.scoop)、[alps.scoop](src/alps.scoop) 和 [sahara.scoop](src/sahara.scoop)。[download.c](native/download.c) 复制已编码的 PNG 字节并触发浏览器下载。
+- [main.scoop](src/main.scoop) 持有设计状态、撤销栈和预览参数。三个带稳定键的 `htmlView` 分别接收工具栏、属性面板和票面数据。
+- [workspace.scoop](src/workspace.scoop) 测量并放置工具栏、属性面板、海报视口。窄屏时模板移到顶部，属性面板在海报下方独立滚动。
+- [stage.scoop](src/stage.scoop) 使用 `ScrollViewport` 放置海报。底图、票根和景物共用视口的坐标变换。票根通过 `SceneContext.children()` 插入景物前方或后方，邮戳和前景使用相应的形状接收指针。
+- [app.jsx](web/app.jsx) 在 `canvas.scoopHtmlViews` 中登记工厂。[boarding.jsx](web/boarding.jsx) 负责 React 票面、原生输入框和票根控制面板。移动和滚动无需重挂 React 根。
+- 票面上的 `FlightPath` 用指针捕获跟踪拖动。Chrome 根据 `HtmlView` 提交的变换将指针映射到控件局部坐标，React 再用 `offsetX / currentCSSZoom` 换算到航线的布局单位。拖动期间由 React 更新预览，松手时向 Scoop 提交一次 `progress`，手势取消时恢复原位。
+- [poster.scoop](src/poster.scoop) 负责分层绘制。导出时，浏览器用临时 2D 画布单独绘制未裁剪的票面。[download.c](native/download.c) 把票面像素交给 Scoop，Skia 按相同的变换、顺序和裁剪合成 PNG，再交回浏览器下载。
 
 ## 浏览器测试
 

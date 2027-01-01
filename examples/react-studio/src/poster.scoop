@@ -62,21 +62,220 @@ internal fun paperTexture(): Image {
 }
 
 /** The artwork is always composed in 600 x 800 logical units. */
-internal fun drawPoster(c: Canvas, model: Poster, fonts: FontCollection, paper: Image) {
+internal fun drawPoster(
+    c: Canvas,
+    model: Poster,
+    fonts: FontCollection,
+    paper: Image,
+    pass: Image? = None
+) {
+    drawBase(c, model, fonts)
+    c
+        .withState { window ->
+            window.clipRect(windowRect())
+            if (model.ticket.front) drawDetails(window, model, fonts, pass.isSome)
+            when (pass) {
+                case Some(val view) ->
+                    window
+                        .withState { card ->
+                            card.concat(model.ticket.matrix())
+                            ticketShadow(card)
+                            card.drawImage(view, Rect(0.0, 0.0, 320.0, 146.0))
+                        }
+                case None -> {}
+            }
+            if (!model.ticket.front) drawDetails(window, model, fonts, pass.isSome)
+            Unit
+        }
+    if (model.grain) grain(c, paper)
+}
+
+internal fun windowRect(): Rect = Rect(22.0, 22.0, 556.0, 616.0)
+
+internal fun grain(c: Canvas, paper: Image) {
+    c.drawImage(paper, Rect(0.0, 0.0, 600.0, 800.0), opacity = 0.66)
+}
+
+internal fun ticketShadow(c: Canvas) {
+    for (i in 1..12) {
+        val r = i.toDouble() * 0.88
+        c
+            .drawRoundRect(
+                Rect(-r, 5.0 - r, 320.0 + 2.0 * r, 146.0 + 2.0 * r), 11.0 + r, 11.0 + r,
+                Paint(rgb(0x0B1F35).withAlpha(0.044 - 0.0033 * r))
+            )
+    }
+}
+
+internal fun sealCenter(scene: Int): Point = when (scene) {
+    1 -> Point(389.0, 567.0)
+    2 -> Point(504.0, 551.0)
+    else -> Point(468.0, 552.0)
+}
+
+internal fun shipOrigin(): Point = Point(477.0, 468.0)
+
+// The foreground is also an input layer. Keep the space between the sails,
+// around the roof and between palm leaves open to the React controls.
+internal fun sceneryOutline(scene: Int): Path = when (scene) {
+    1 ->
+        path {
+            moveTo(Point(310.0, 463.0))
+            lineTo(Point(343.0, 424.0))
+            lineTo(Point(380.0, 421.0))
+            lineTo(Point(380.0, 413.0))
+            lineTo(Point(390.0, 413.0))
+            lineTo(Point(390.0, 420.0))
+            lineTo(Point(392.0, 420.0))
+            lineTo(Point(421.0, 462.0))
+            lineTo(Point(409.0, 463.0))
+            lineTo(Point(409.0, 490.0))
+            lineTo(Point(367.0, 497.0))
+            lineTo(Point(322.0, 493.0))
+            lineTo(Point(322.0, 461.0))
+            closeContour()
+        }
+    2 -> palmOutline()
+    else ->
+        path {
+            val o = shipOrigin()
+            moveTo(Point(o.x - 66.0, o.y - 15.0))
+            lineTo(Point(o.x, o.y - 11.0))
+            lineTo(Point(o.x + 58.0, o.y - 15.0))
+            lineTo(Point(o.x + 46.0, o.y + 1.0))
+            lineTo(Point(o.x - 45.0, o.y + 1.0))
+            closeContour()
+            moveTo(Point(o.x, o.y - 105.0))
+            lineTo(Point(o.x, o.y - 19.0))
+            lineTo(Point(o.x - 55.0, o.y - 16.0))
+            closeContour()
+            moveTo(Point(o.x + 7.0, o.y - 92.0))
+            lineTo(Point(o.x + 48.0, o.y - 16.0))
+            lineTo(Point(o.x + 8.0, o.y - 19.0))
+            closeContour()
+            addRect(Rect(o.x + 2.0, o.y - 115.0, 2.0, 115.0))
+            moveTo(Point(o.x + 2.0, o.y - 115.0))
+            lineTo(Point(o.x + 2.0, o.y - 102.0))
+            lineTo(Point(o.x - 21.0, o.y - 107.0))
+            closeContour()
+        }
+}
+
+internal fun drawDetails(
+    c: Canvas,
+    model: Poster,
+    fonts: FontCollection,
+    withSeal: Boolean = true
+) {
+    val p = inks(model.palette)
+    val plate = Plate(c, p)
+    if (model.foreground) {
+        when (model.scene) {
+            1 -> plate.chalet()
+            2 -> plate.palms()
+            else -> plate.sailboat(shipOrigin().x, shipOrigin().y)
+        }
+    }
+    if (model.birds) plate.birds(model.scene)
+    if (withSeal && model.ticket.visible && model.ticket.seal)
+        c
+            .withState { seal ->
+                val center = sealCenter(model.scene)
+                seal.translate(center.x, center.y)
+                seal.rotate(0.27)
+                val o = Point(0.0, 0.0)
+                seal.drawCircle(Point(0.0, 4.0), 51.0, Paint(p.ink.withAlpha(0.23)))
+                seal.drawCircle(o, 50.0, Paint(p.paper))
+                seal.drawCircle(o, 47.0, Paint(p.ink))
+                seal.drawCircle(o, 42.0, Paint(p.paper, PaintingStyle.Stroke, 1.5))
+                val emblem = Plate(seal, p)
+                emblem
+                    .polygon(
+                        p.paper,
+                        [
+                            -24,
+                            0,
+                            -7,
+                            -3,
+                            -18,
+                            -18,
+                            -11,
+                            -18,
+                            5,
+                            -4,
+                            22,
+                            -4,
+                            28,
+                            -1,
+                            29,
+                            1,
+                            23,
+                            3,
+                            6,
+                            3,
+                            -11,
+                            17,
+                            -18,
+                            17,
+                            -7,
+                            3,
+                            -23,
+                            3,
+                            -28,
+                            7,
+                            -32,
+                            7,
+                            -29,
+                            0,
+                            -32,
+                            -7,
+                            -28,
+                            -7
+                        ]
+                    )
+                type(
+                    seal,
+                    fonts,
+                    "SCOOP",
+                    0.0,
+                    -27.0,
+                    12.0,
+                    p.paper,
+                    align = 0.5,
+                    weight = 800,
+                    tracking = 1.6
+                )
+                type(
+                    seal,
+                    fonts,
+                    "POST",
+                    0.0,
+                    26.0,
+                    11.0,
+                    p.paper,
+                    align = 0.5,
+                    weight = 800,
+                    tracking = 2.3
+                )
+                for (x in [-26.0, 26.0])
+                    seal.drawCircle(Point(x, 24.0), 1.8, Paint(p.paper))
+            }
+}
+
+internal fun drawBase(c: Canvas, model: Poster, fonts: FontCollection) {
     val p = inks(model.palette)
     val frame = Rect(0.0, 0.0, 600.0, 800.0)
     c.drawRect(frame, Paint(p.paper))
     c
         .withState { image ->
             val plate = Plate(image, p)
-            image.clipRect(Rect(22.0, 22.0, 556.0, 616.0))
+            image.clipRect(windowRect())
             plate.sky(model)
             when (model.scene) {
-                1 -> plate.alps(model)
-                2 -> plate.sahara(model)
+                1 -> plate.alps()
+                2 -> plate.sahara()
                 else -> plate.santorini(model)
             }
-            if (model.birds) plate.birds(model.scene)
             Unit
         }
     val coordinates = when (model.scene) {
@@ -94,7 +293,6 @@ internal fun drawPoster(c: Canvas, model: Poster, fonts: FontCollection, paper: 
     )
     type(c, fonts, coordinates, 574.0, 729.0, 13.5, p.ink, align = 1.0, tracking = 2.3)
     c.drawRect(Rect(24.0, 774.0, 552.0, 2.0), Paint(p.ink))
-    if (model.grain) c.drawImage(paper, frame, opacity = 0.66)
 }
 
 internal class Inks(

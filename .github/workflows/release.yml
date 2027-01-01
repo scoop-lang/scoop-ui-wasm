@@ -9,7 +9,7 @@ on:
         description: Build and validate a registry candidate without publishing
         type: string
         required: true
-        default: scoop/scoop.ui.wasm/v0.1.0
+        default: scoop/scoop.ui.wasm/v0.1.1
 
 permissions:
   contents: read

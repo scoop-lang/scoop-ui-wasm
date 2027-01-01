@@ -69,7 +69,7 @@ internal fun Plate.santorini(model: Poster) {
         val x = model.x * 6.0 + (noise() - 0.5) * (140.0 - (y - 357.0) * 0.42)
         line(x, y, x + noise() * 41.0, y, p.paper.withAlpha(0.88), 0.8 + noise() * 2.3)
     }
-    if (model.foreground) Plate(c, p).sailboat(449.0, 487.0)
+    if (model.foreground) Plate(c, p).wake(shipOrigin())
     chapel()
     village()
 }
@@ -169,7 +169,16 @@ private fun Plate.village() {
     }
 }
 
-private fun Plate.sailboat(x: Double, y: Double) {
+// The wake belongs to the water and never crosses the printed ticket.
+private fun Plate.wake(origin: Point) {
+    for (_ in 0..8) {
+        val y = origin.y + noise() * 22.0 + 6.0
+        val x = origin.x + noise() * 56.0 - 40.0
+        line(x, y, x + noise() * 30.0, y, p.paper.withAlpha(0.74), 2.0)
+    }
+}
+
+internal fun Plate.sailboat(x: Double, y: Double) {
     c.save()
     try {
         c.translate(x, y)
@@ -182,11 +191,6 @@ private fun Plate.sailboat(x: Double, y: Double) {
         polygon(p.ink, [-66, -15, 0, -11, 58, -15, 46, 1, -45, 1])
         polygon(p.sun, [-52, -6, 52, -8, 46, 1, -44, 1])
         line(-38.0, -10.0, 43.0, -10.0, p.paper, 2.0)
-        for (_ in 0..8) {
-            val v = noise() * 22.0 + 6.0
-            val u = noise() * 56.0 - 40.0
-            line(u, v, u + noise() * 30.0, v, p.paper.withAlpha(0.74), 2.0)
-        }
     } finally {
         c.restore()
     }

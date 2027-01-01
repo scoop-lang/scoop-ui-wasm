@@ -3,7 +3,7 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.ui.wasm"
-version = "0.1.0"
+version = "0.1.1"
 kind = "library"
 description = "在 Scoop UI 的 Wasm GC 画布中布局、绘制并交互真实的 HTML 子树"
 categories = ["ui", "graphics"]

@@ -209,6 +209,33 @@ async function editorTest(page) {
   assert.equal(await page.evaluate(() => editor() !== original && !original.isConnected), true);
 }
 
+// Hold back the new texture while a focused editor changes height. A captured
+// drag needs the projected coordinates, but another press must miss the old UI.
+async function pendingGeometryTest(page) {
+  const input = page.getByLabel("Native name");
+  await input.click();
+  const before = await input.boundingBox();
+  await page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const hold = event => event.stopImmediatePropagation();
+    canvas.addEventListener("paint", hold, true);
+    window.resumePaint = () => {
+      canvas.removeEventListener("paint", hold, true);
+      canvas.requestPaint();
+    };
+    editor().querySelector("button").click();
+  });
+  await page.waitForFunction(() => editor().offsetHeight > 96);
+  const hit = () => input.evaluate((node, box) =>
+    document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node, before);
+  assert.deepEqual(await input.boundingBox(), before);
+  assert.equal(await hit(), false);
+  await page.evaluate(() => resumePaint());
+  await page.waitForFunction(() => editor().projection?.clip.height === editor().offsetHeight);
+  assert.equal(await hit(), true);
+  assert.ok(await input.evaluate(node => document.activeElement === node));
+}
+
 async function layerTest(page) {
   const {mouse} = page;
   await mouse.click(620,392);
@@ -364,6 +391,7 @@ async function scrollTest(page) {
 try {
   console.log("Chromium", browser.version());
   await run("webgl2", 1, editorTest);
+  await run("webgl2", 1, pendingGeometryTest);
   await run("webgl2", 1, layerTest);
   await run("webgl2", 1, virtualTest);
   await run("webgl2", 1, isolationTest);

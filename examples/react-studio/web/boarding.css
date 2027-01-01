@@ -1,0 +1,110 @@
+/* The ticket is drawn at twice its design resolution. Movement, rotation,
+   viewport clipping and z-order are all owned by the Scoop scene. */
+.boarding-root {width:640px;height:292px}
+.boarding {
+  zoom:2;display:grid;grid-template-columns:246px 74px;
+  width:320px;height:146px;border-radius:11px;overflow:hidden;
+  background:#fff9e8;color:var(--navy);font:800 16px/1 Outfit,system-ui;
+  mask:radial-gradient(circle 7px at 246px 0,transparent 96%,black) top/100% 51% no-repeat,
+       radial-gradient(circle 7px at 246px 100%,transparent 96%,black) bottom/100% 51% no-repeat;
+}
+.pass-main {position:relative;padding:14px 16px 8px}
+.carrier,.pass-line,.passenger {display:flex;align-items:center}
+.carrier {gap:5px;font-size:16px;letter-spacing:-.5px;color:var(--accent)}
+.carrier svg {width:22px;height:22px;stroke-width:1.6}
+.carrier span,.pass-line small,.boarding aside {font:700 9px/1.2 ui-monospace,monospace;letter-spacing:.7px}
+.carrier span {padding-left:6px;color:var(--navy);letter-spacing:.45px}
+.like {position:absolute;right:9px;top:8px;width:33px;height:33px;border-radius:50%;color:var(--accent)}
+.like:hover,.like:focus-visible {background:#f5dbbf;outline:none}
+/* PosterStage leaves x=76…170 open between the airport drag handles. */
+.route {display:grid;align-items:center;grid-template-columns:60px 1fr 60px;margin:7px 0 6px;height:43px}
+.route b {font-size:30px;font-weight:800;letter-spacing:-1.2px}
+.route b:last-child {text-align:right}
+.flight {--thumb:28px;position:relative;height:100%;min-width:0}
+.flight input[type=range] {
+  position:absolute;inset:0;opacity:0;height:100%;cursor:grab;touch-action:none
+}
+.flight input[type=range]:active {cursor:grabbing}
+.airway {position:absolute;inset:0 calc(var(--thumb)/2);pointer-events:none}
+.airway::before,.airway::after {content:"";position:absolute;top:50%;transform:translateY(-50%)}
+.airway::before {left:-8px;right:calc(100% - var(--progress));border-top:1.6px solid var(--accent)}
+.airway::after {left:var(--progress);right:-8px;border-top:1.4px dashed currentColor;opacity:.6}
+.aircraft {
+  position:absolute;z-index:1;top:50%;left:var(--progress);transform:translate(-50%,-50%);
+  width:var(--thumb);height:var(--thumb);display:grid;place-items:center;border-radius:50%;background:#fff9e8
+}
+.aircraft svg {width:22px;height:22px;transform:rotate(45deg);fill:currentColor;stroke-width:1.6}
+.flight:hover .aircraft,.flight input:focus-visible + .airway .aircraft {
+  color:var(--accent);background:#ffe6ca
+}
+.flight input:focus-visible + .airway .aircraft {outline:1.5px solid currentColor}
+.pass-line {justify-content:space-between;border-top:1px dashed #1b385f52;padding-top:8px;padding-right:4px}
+.pass-line small {display:block;margin-bottom:1px;opacity:.65}
+.pass-line strong {display:block;line-height:24px;font-size:16px}
+.passenger {gap:5px;width:154px;cursor:text;position:relative}
+.passenger input {
+  padding:0 20px 0 0;display:block;width:100%;height:24px;background:transparent;
+  color:var(--navy);letter-spacing:.08px;font:800 16px Outfit,"PingFang SC",system-ui;
+  border:0;border-bottom:1px solid transparent;outline:none;user-select:text
+}
+.passenger svg {position:absolute;right:4px;opacity:.65;pointer-events:none}
+.passenger input:focus,.passenger input:hover {border-color:var(--accent);outline:none}
+.boarding aside {
+  display:flex;flex-direction:column;align-items:center;padding:14px 8px;
+  background:var(--navy);color:#fff9e8;font-size:10px;gap:9px;
+  border-left:1.8px dashed #fff9e8
+}
+.barcode {
+  flex:1;width:42px;
+  background:repeating-linear-gradient(#fff9e8 0 1px,transparent 1px 3px,#fff9e8 3px 5px,
+    transparent 5px 6px,#fff9e8 6px 9px,transparent 9px 12px,#fff9e8 12px 13px,
+    transparent 13px 14px,#fff9e8 14px 15px,transparent 15px 17px)
+}
+
+nav {gap:clamp(10px,1.35vw,23px)}
+nav button {gap:5px}
+nav .reset {width:24px}
+nav .reset:hover {color:var(--blue)}
+.pass-settings {--space:clamp(15px,calc((100vh - 701px)/8),32px)}
+.pass-settings section {padding:var(--space) 0}
+.pass-settings h2 {margin-bottom:16px}
+.pass-settings .distance {margin-left:2px;font-variant-numeric:tabular-nums}
+.pass-settings h2 button[role=switch] {margin-left:auto;width:auto;height:22px}
+.pass-settings p {font-size:13px;line-height:1.65;margin:12px 0 0;color:#6b768d}
+.pass-settings .person {display:flex;align-items:end;gap:10px}
+.person label {flex:1}
+.heart-box {border:1px solid var(--line);border-radius:8px;height:39px;width:39px;color:#61708b}
+.heart-box[aria-pressed=true],.heart-box:hover {color:#e45643;background:#fff3ee;border-color:#ffd7c9}
+.segments,.presets {display:flex;gap:6px}
+.segments {background:#f0f3f8;border-radius:9px;padding:4px}
+.segments button,.presets button {
+  border-radius:6px;height:32px;gap:5px;color:#55627d;
+  font-size:13px;flex:1;font-weight:520;transition:background-color .12s
+}
+.segments button svg,.presets button svg {width:15px;height:15px}
+.segments button[aria-pressed=true] {background:white;color:var(--blue);box-shadow:0 1px 4px #2139691c}
+.segments button:hover {color:var(--blue)}
+.presets {margin-top:16px;gap:10px}
+.presets button {border:1px solid #dbe1ec;height:35px}
+.presets button:hover {background:#f3f6ff;color:var(--blue);border-color:#c4cefa}
+.pass-settings .range {margin-top:14px}
+.seal-row {display:flex;align-items:center;gap:10px;margin-top:12px;color:#45516b}
+.seal-row button[role=switch] {width:auto;margin-left:auto}
+.try-button {font-size:12px;color:var(--blue);background:#f0f3ff;border-radius:7px;padding:4px 8px;gap:4px}
+.try-button:hover {background:#e1e7ff}
+.try-button svg {fill:currentColor}
+.pass-settings .try-now {color:var(--blue);font-weight:550}
+@media(max-height:840px) {
+  .pass-settings {--space:clamp(12px,calc((100vh - 657px)/8),23px)}
+  .pass-settings h2 {margin-bottom:12px}
+  .pass-settings .range,.presets,.pass-settings p {margin-top:10px}
+  .pass-settings .heart-box {height:36px;width:36px}
+}
+@media(max-width:1250px) {
+  nav {gap:10px}
+  nav button {font-size:13px}
+}
+@media(max-width:759px) {
+  .pass-settings {--space:16px}
+  nav {height:48px;gap:15px}
+}

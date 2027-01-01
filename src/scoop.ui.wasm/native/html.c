@@ -42,8 +42,8 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
       return el;
     };
     const clear = (n,retain = false) => {
-      if (n.active) canvas.clearElementGeometry(n.el);
-      n.active = false;
+      if (n.projected) canvas.clearElementGeometry(n.el);
+      n.projected = n.active = false;
       if (!retain && !n.el.inert) {
         n.el.inert = true;
         // Canvas fallback descendants may remain in Chrome's accessibility
@@ -496,9 +496,21 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
           n.ready = true;
           send(n,"ready");
         }
-        if (!ready || !regions.length || !(flags & 64)) {
+        const interactive = regions.length && (flags & 64);
+        if (!ready || !interactive) {
           // A controlled text update or resize must not end a composition.
-          clear(n,!ready && n.visible && (flags & 4) && n.el.contains(document.activeElement));
+          const retain = !ready && n.visible && (flags & 4) && n.el.contains(document.activeElement);
+          if (retain && interactive) {
+            // A captured native drag still uses this transform between snapshots.
+            // An empty clip blocks new hits without moving the control to (0,0).
+            try {
+              canvas.updateElementGeometry(n.el,{
+                canvasTransform:regions[0].matrix,canvasClip:{x:0,y:0,width:0,height:0}
+              });
+              n.projected = true;
+              n.active = false;
+            } catch (error) { fail(n,error); }
+          } else clear(n,retain);
           continue;
         }
         const r = regions[0];
@@ -530,7 +542,7 @@ EM_JS(int, mount_html, (const uint8_t *key, int length, const uint8_t *ptr, int 
             n.el.removeAttribute("aria-hidden");
             n.el.inert = false;
           }
-          n.active = true;
+          n.projected = n.active = true;
           if (complex && !through) guard("clip"+order,r,true,used);
           below.push(r.bounds);
           if ((n.flags & 4) && !n.el.contains(document.activeElement) && w.hasFocus()) {
