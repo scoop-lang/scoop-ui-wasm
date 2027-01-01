@@ -1,0 +1,16 @@
+package bindings.service
+
+import demo.scores.Scores
+import scoop.js.runtime.serve
+import scoop.json.*
+
+fun main(args: Array<String>): Int = try {
+    serve(args[0L], "registry-v1") { op, input ->
+        if (op != "percent") throw IllegalArgumentException(Some("Unknown method"))
+        JsonValue.fromDouble(Scores.percent(input["value"]!!.asDouble()))
+    }
+    0
+} catch (error: Throwable) {
+    error.printStackTrace()
+    1
+}

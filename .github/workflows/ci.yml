@@ -6,6 +6,11 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release-tag:
+        description: Exact Cone tag to stage for the release workflow
+        type: string
+        default: ''
     outputs:
       scoop-version:
         description: Scoop version used by the tests
@@ -56,3 +61,79 @@ jobs:
           name: browser-failure
           path: target/failure*.png
           if-no-files-found: ignore
+
+  registry:
+    name: Verify Wasm GC registry packages
+    needs: scoop
+    env:
+      TOOLS_REF: 0330ff358900f3d671860cc20cf839df88e2e06bdfcb3e7564b78b6a4370a3d7
+      TARGET: wasm32-unknown-wasmgc
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: |
+            scripts/registry
+            .github/actions/install-scoop
+            .github/actions/install-emscripten
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop
+          ref: v${{ needs.scoop.outputs.version }}
+          path: compiler
+          sparse-checkout: |
+            compiler/target-data
+            tooling/registry
+          persist-credentials: false
+      - uses: ./tools/.github/actions/install-scoop
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+          target: wasm32-unknown-wasmgc
+      - uses: ./tools/.github/actions/install-emscripten
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Package and test isolated registry candidates with mock S3
+        id: candidates
+        env:
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          python3 -m pip install 'tomli-w>=1.2,<2' 'boto3>=1.38,<2' 'moto[s3]>=5.1,<6'
+          args=()
+          if [[ -n "$TAG" ]]; then args+=(--tag "$TAG"); fi
+          python3 project/scripts/registry_candidates.py tools compiler candidates "${args[@]}"
+      - name: Test the bridge libraries on Wasm GC
+        working-directory: project
+        run: |
+          scoop fmt --check js-binding/src/*/src/*.scoop js-binding/src/*/tests/*.scoop tests/registry/*.scoop
+          for name in scoop.js.runtime scoop.ui.wasm.bridge; do
+            scoop test "js-binding/src/$name" --target "$TARGET" --release --cache-dir target/cache
+          done
+      - name: Resolve outside the checkout and link both consumers offline
+        env:
+          SELECTED: ${{ steps.candidates.outputs.name }}
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag && "$SELECTED" == scoop.ui.wasm.bridge ]]; then
+            args+=(--bridge-only)
+          fi
+          python3 project/scripts/verify-bindings.py --candidates candidates "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        if: inputs.release-tag != ''
+        with:
+          name: registry-candidate
+          path: candidates/${{ steps.candidates.outputs.name }}/
+          if-no-files-found: error
+          compression-level: 0
