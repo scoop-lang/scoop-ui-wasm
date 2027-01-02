@@ -42,7 +42,9 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory target/react-studio
 
 [Orbit Press](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/) 在 React 中使用生成的 `<OrbitPrint>` 组件。在[组件实验室](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/#lab)点击任意一行星星，可以观察 React、Vue、Svelte 与原生 DOM 里的同一个 Scoop UI 评分组件同步变化。普通画布挂载无需启用 HTML in Canvas。
 
-[绑定生成器和本地运行说明](js-binding/README.md)介绍了如何用 `@JsExport` 和 Scoop LSP 生成独立的 JS SDK、DOM 宿主与带 TypeScript 声明的 React 入口。Vue 和 Svelte 提供最小绑定示例。
+**第一次接入请读[把 Scoop 评分组件打成 npm 包，在 JavaScript 和 React 中使用](docs/js-binding-guide.md)。** 先看[哪些界面值得用 Scoop](docs/js-binding-guide.md#when-to-use)，再从空目录开始写 Scoop 库、打包、封装 JS 方法和 React 组件，并在独立的前端项目里运行。
+
+[生成器参考与本地运行说明](js-binding/README.md)包含 CLI 参数、类型映射、资源部署，以及 Vue 和 Svelte 的最小绑定示例。
 
 Scoop 侧的绑定分为三个 Wasm GC 库。业务代码用 [scoop.js](js-binding/src/scoop.js/README.md) 标记导出方法，生成的服务入口使用 [scoop.js.runtime](js-binding/src/scoop.js.runtime/README.md)，组件入口再使用 [scoop.ui.wasm.bridge](js-binding/src/scoop.ui.wasm.bridge/README.md)。三个库的 `0.1.0` 已发布到 Scoop registry。使用 Scoop Bundle 0.3.x，可通过[独立安装的作者工具](js-binding/README.md#安装作者工具候选包)生成 npm 包。[Linux CI](.github/workflows/release-js.yml) 提供两个工具的候选 tarball，目前尚未上传 npm。
 

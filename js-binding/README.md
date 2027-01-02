@@ -1,5 +1,9 @@
 # Scoop JavaScript bindings
 
+**[从零开始，写一个能在 React 中使用的 Scoop 评分组件](../docs/js-binding-guide.md)**。跟着一个例子写 Scoop、生成 npm 包、包装 JS 接口并运行网页。已有组件包可以直接从[前端安装](../docs/js-binding-guide.md#install)开始。
+
+每个独立挂载的 Scoop UI 组件都需要自己的画布和 Wasm 会话。建议把编辑器、绘图区等复杂界面整体嵌入，普通表单和列表优先用 HTML。参见[场景选择与组件拆分](../docs/js-binding-guide.md#when-to-use)和[多实例首帧实测](../docs/js-binding-guide.md#mount-cost)。
+
 [在线体验 Orbit Press](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/) · [组件实验室](https://scoop-lang.github.io/scoop-ui-wasm/orbit-press/#lab)
 
 把 Scoop 库中的公开方法生成可安装的 ESM 包。普通方法可以直接从 Node 和浏览器调用。返回 `View` 的工厂另行生成 DOM 组件及 React 入口。目标固定为 `wasm32-unknown-wasmgc`，浏览器需要支持 Wasm GC。普通挂载使用标准 canvas，无需开启 HTML in Canvas 实验。
@@ -211,7 +215,7 @@ STRESS=1 npm run ci
 npm run pack:tools
 npm run test:tools
 (cd tests/consumer && npm ci --ignore-scripts && node verify.mjs ../../target/npm-products)
-# 可选，比较原生 DOM 和 React 各挂载 1、4、16 个组件的开销
+# 可选，比较直接调用 mountWidget 和使用 React 各挂载 1、4、16 个 Scoop 组件的开销
 BENCH=1 npm run test:browser
 ```
 
